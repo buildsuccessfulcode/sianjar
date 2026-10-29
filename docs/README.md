@@ -12,6 +12,14 @@ Dokumen ini adalah sumber kebenaran (source of truth) proyek **SiJAR — Sistem 
 | [architecture.md](./architecture.md) | Struktur folder, layer, pola auth/RBAC, server action, error handling, env, deploy | Menentukan **bagaimana kode disusun** |
 | [implementation-status.md](./implementation-status.md) | Status milestone, checklist, gap yang diketahui, next step | Menentukan **apa yang sudah dan belum dikerjakan** |
 
+## Dokumen diskusi
+
+Dokumen berikut adalah usulan yang **belum menjadi source of truth**. Setelah keputusan diambil, isinya dipindahkan ke dokumen di atas.
+
+| Dokumen | Isi | Status |
+|---|---|---|
+| [rencana-penilaian-siswa.md](./rencana-penilaian-siswa.md) | Rencana modul nilai, pemetaan kurikulum, analisis kapasitas Neon Free, dan pertanyaan untuk pihak sekolah | DRAFT — bahan diskusi |
+
 ## Aturan sinkronisasi
 
 1. Perubahan fitur dimulai dari `prd.md`.
