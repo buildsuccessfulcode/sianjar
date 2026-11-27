@@ -54,6 +54,28 @@ export const calendarEventKindEnum = pgEnum("calendar_event_kind", [
   "OTHER",
 ]);
 
+export const assessmentModeEnum = pgEnum("assessment_mode", [
+  "FORMATIF",
+  "SUMATIF",
+]);
+
+export const assessmentStatusEnum = pgEnum("assessment_status", [
+  "DRAFT",
+  "SUBMITTED",
+  "LOCKED",
+]);
+
+export const finalGradeStatusEnum = pgEnum("final_grade_status", [
+  "DRAFT",
+  "FINAL",
+  "LOCKED",
+]);
+
+export const attendancePolicyEnum = pgEnum("attendance_policy", [
+  "ALPA_ONLY",
+  "ALL_ABSENCES",
+]);
+
 export type Role = (typeof roleEnum.enumValues)[number];
 export type SemesterName = (typeof semesterNameEnum.enumValues)[number];
 export type TimeSlotKind = (typeof timeSlotKindEnum.enumValues)[number];
@@ -67,6 +89,13 @@ export type ScheduleRunStatus =
   (typeof scheduleRunStatusEnum.enumValues)[number];
 export type CalendarEventKind =
   (typeof calendarEventKindEnum.enumValues)[number];
+export type AssessmentMode = (typeof assessmentModeEnum.enumValues)[number];
+export type AssessmentStatus =
+  (typeof assessmentStatusEnum.enumValues)[number];
+export type FinalGradeStatus =
+  (typeof finalGradeStatusEnum.enumValues)[number];
+export type AttendancePolicy =
+  (typeof attendancePolicyEnum.enumValues)[number];
 
 export const ATTENDANCE_STATUSES = attendanceStatusEnum.enumValues;
 export const ATTENDANCE_LABELS: Record<AttendanceStatus, string> = {
@@ -125,4 +154,26 @@ export const CALENDAR_EVENT_KIND_LABELS: Record<CalendarEventKind, string> = {
   EXAM: "Ujian",
   EVENT: "Kegiatan",
   OTHER: "Lainnya",
+};
+
+export const ASSESSMENT_MODE_LABELS: Record<AssessmentMode, string> = {
+  FORMATIF: "Formatif",
+  SUMATIF: "Sumatif",
+};
+
+export const ASSESSMENT_STATUS_LABELS: Record<AssessmentStatus, string> = {
+  DRAFT: "Draft",
+  SUBMITTED: "Selesai diisi",
+  LOCKED: "Terkunci",
+};
+
+export const FINAL_GRADE_STATUS_LABELS: Record<FinalGradeStatus, string> = {
+  DRAFT: "Draft",
+  FINAL: "Final",
+  LOCKED: "Terkunci",
+};
+
+export const ATTENDANCE_POLICY_LABELS: Record<AttendancePolicy, string> = {
+  ALPA_ONLY: "Hanya alpa yang mengurangi",
+  ALL_ABSENCES: "Semua ketidakhadiran mengurangi",
 };

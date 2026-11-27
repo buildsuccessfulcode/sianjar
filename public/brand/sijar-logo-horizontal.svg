@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 224 64" fill="none" role="img" aria-label="SiJAR — Sistem Informasi Akademik Sekolah">
+  <defs>
+    <linearGradient id="sijar-lockup-bg" x1="6" y1="4" x2="58" y2="62" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#6366F1" />
+      <stop offset="0.55" stop-color="#4F46E5" />
+      <stop offset="1" stop-color="#3730A3" />
+    </linearGradient>
+  </defs>
+  <g>
+    <rect width="64" height="64" rx="16" fill="url(#sijar-lockup-bg)" />
+    <g fill="#FFFFFF" fill-opacity="0.16">
+      <path d="M10 23.4c0-1.6 1.1-2.6 2.6-2.3L28 24v22l-15.9-3.1c-1.3-.3-2.1-1.3-2.1-2.6V23.4Z" />
+      <path d="M54 23.4c0-1.6-1.1-2.6-2.6-2.3L36 24v22l15.9-3.1c1.3-.3 2.1-1.3 2.1-2.6V23.4Z" />
+    </g>
+    <path d="M40.5 19.5c-3-2.7-13.5-3-16 .2-2.3 4.6 2 8.1 8 9.7 6.3 1.7 10 5 7.3 9.8-2.6 4.6-12.3 4.6-16.3.5" stroke="#FFFFFF" stroke-width="6" stroke-linecap="round" stroke-linejoin="round" />
+  </g>
+  <text x="80" y="35" fill="#1E1B4B" font-family="Geist, Inter, 'Segoe UI', system-ui, sans-serif" font-size="30" font-weight="700" letter-spacing="-0.8">SiJAR</text>
+  <text x="80" y="51" fill="#64748B" font-family="Geist, Inter, 'Segoe UI', system-ui, sans-serif" font-size="10" font-weight="600" letter-spacing="0.4">Sistem Informasi Akademik Sekolah</text>
+</svg>

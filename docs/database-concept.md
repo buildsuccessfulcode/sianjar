@@ -58,6 +58,15 @@ classes ──< class_promotion_rules >── classes (to_class)
 promotion_batches ── (from_year, to_year)
 
 schedules ──< journals ──< attendance_records >── students
+
+assessment_categories ──< assessments >── classes
+                              │           >── subjects
+                              │           >── semesters
+                              │           >── users(teacher)
+                              └──< grade_entries >── students
+
+grading_schemes >── semesters, subjects
+final_grades >── students, semesters, subjects, classes, grading_schemes
 audit_logs >── users(actor)
 ```
 
@@ -76,8 +85,13 @@ audit_logs >── users(actor)
 | `promotion_batch_status` | `DRAFT`, `COMMITTED`, `CANCELLED` |
 | `schedule_run_status` | `DRAFT`, `COMMITTED`, `CANCELLED` |
 | `calendar_event_kind` | `HOLIDAY`, `EXAM`, `EVENT`, `OTHER` |
+| `assessment_mode` | `FORMATIF`, `SUMATIF` |
+| `assessment_status` | `DRAFT`, `SUBMITTED`, `LOCKED` |
+| `final_grade_status` | `DRAFT`, `FINAL`, `LOCKED` |
+| `attendance_policy` | `ALPA_ONLY`, `ALL_ABSENCES` |
 
 > `HADIR` bukan nilai enum karena kehadiran tidak disimpan. UI menampilkan `HADIR` untuk siswa tanpa baris absensi.
+> Nama kategori asesmen (Tugas, Ulangan Harian, ASTS, ASAT, dll) tidak memakai enum; disimpan di tabel `assessment_categories` agar dapat dikonfigurasi sekolah. Setiap kategori wajib memiliki mode `FORMATIF` atau `SUMATIF`.
 
 ---
 
@@ -430,6 +444,100 @@ Index `(semester_id, status)`, `(created_at)`. Draft tidak mengubah `schedules` 
 CHECK `end_date >= start_date`. Index `(semester_id, start_date, end_date)`.
 Rentang wajib berada di dalam semester dan tidak boleh overlap dengan event lain pada semester yang sama. `affects_journal = true` mengecualikan monitoring/coverage pada tanggal tersebut; jurnal existing tidak dihapus dan tetap dihitung di rekap absensi.
 
+### 4.24 `assessment_categories` — kategori asesmen
+
+| Kolom | Tipe | Constraint |
+|---|---|---|
+| `id` | uuid | PK |
+| `name` | varchar(80) | NOT NULL |
+| `default_mode` | enum `assessment_mode` | NOT NULL |
+| `sort_order` | smallint | NOT NULL DEFAULT 0 |
+| `is_active` | boolean | NOT NULL DEFAULT true |
+| `created_at`, `updated_at` | timestamptz | NOT NULL DEFAULT now() |
+| `deleted_at` | timestamptz | NULL |
+
+UNIQUE `(name, default_mode)` WHERE `deleted_at IS NULL`. Nama yang sama boleh dipakai sekali untuk formatif dan sekali untuk sumatif.
+
+Seed default (11 baris): Tugas (F), Kuis (F), Praktik (F/S), Proyek (F/S), Ulangan Harian (S), ASTS (S), ASAT (S), Lainnya (F/S). Kategori yang sudah dipakai asesmen tidak dihapus keras; hanya dinonaktifkan. Asesmen wajib memakai kategori dengan mode yang sama. Mode kategori tidak boleh diubah jika sudah dipakai asesmen.
+
+### 4.25 `grading_schemes` — bobot penilaian per semester + mapel
+
+| Kolom | Tipe | Constraint |
+|---|---|---|
+| `id` | uuid | PK |
+| `semester_id` | uuid | FK `semesters(id)` |
+| `subject_id` | uuid | FK `subjects(id)` |
+| `attendance_weight` | numeric(5,2) | NOT NULL DEFAULT 0 |
+| `formative_weight` | numeric(5,2) | NOT NULL DEFAULT 0 |
+| `summative_weight` | numeric(5,2) | NOT NULL DEFAULT 0 |
+| `attendance_policy` | enum `attendance_policy` | NOT NULL DEFAULT `ALPA_ONLY` |
+| `kktp` | numeric(5,2) | NULL |
+| `rounding` | smallint | NOT NULL DEFAULT 0 |
+| `is_active` | boolean | NOT NULL DEFAULT true |
+| `created_by` | uuid | FK `users(id)` |
+| `created_at`, `updated_at` | timestamptz | NOT NULL DEFAULT now() |
+| `deleted_at` | timestamptz | NULL |
+
+CHECK setiap bobot >= 0 dan total ketiga bobot = 100. UNIQUE `(semester_id, subject_id)` WHERE `deleted_at IS NULL`. Fallback aplikasi bila belum ada skema: absensi 10%, formatif 40%, sumatif 50%, `ALPA_ONLY`, pembulatan 0.
+
+### 4.26 `assessments` — kegiatan penilaian per kelas + mapel
+
+| Kolom | Tipe | Constraint |
+|---|---|---|
+| `id` | uuid | PK |
+| `semester_id` | uuid | FK `semesters(id)` |
+| `class_id` | uuid | FK `classes(id)` |
+| `subject_id` | uuid | FK `subjects(id)` |
+| `teacher_id` | uuid | FK `users(id)`, guru pemilik asesmen |
+| `category_id` | uuid | FK `assessment_categories(id)` |
+| `mode` | enum `assessment_mode` | NOT NULL |
+| `title` | varchar(150) | NOT NULL |
+| `date` | date | NULL |
+| `max_score` | numeric(5,2) | NOT NULL DEFAULT 100 |
+| `weight` | numeric(5,2) | NULL, bobot internal |
+| `status` | enum `assessment_status` | NOT NULL DEFAULT `DRAFT` |
+| `created_by` | uuid | FK `users(id)` |
+| `created_at`, `updated_at` | timestamptz | NOT NULL DEFAULT now() |
+| `deleted_at` | timestamptz | NULL |
+
+CHECK `max_score > 0`; `weight IS NULL OR weight >= 0`. UNIQUE `(semester_id, class_id, subject_id, title)` WHERE `deleted_at IS NULL`. Index `(semester_id, class_id, subject_id)`, `(teacher_id, semester_id)`, `(category_id)`. Tahun ajaran diturunkan dari `semester_id`, tidak disimpan ganda.
+
+### 4.27 `grade_entries` — nilai siswa per asesmen
+
+| Kolom | Tipe | Constraint |
+|---|---|---|
+| `assessment_id` | uuid | FK `assessments(id)` ON DELETE CASCADE |
+| `student_id` | uuid | FK `students(id)` |
+| `score` | numeric(5,2) | NULL |
+| `remedial_score` | numeric(5,2) | NULL |
+| `note` | varchar(255) | NULL |
+| `updated_by` | uuid | FK `users(id)` |
+| `updated_at` | timestamptz | NOT NULL DEFAULT now() |
+
+PK komposit `(assessment_id, student_id)`. CHECK `score IS NULL OR score >= 0`; validasi `score <= assessments.max_score` di server. Index `(student_id)`.
+
+### 4.28 `final_grades` — snapshot nilai rapor
+
+| Kolom | Tipe | Constraint |
+|---|---|---|
+| `student_id` | uuid | FK `students(id)` |
+| `semester_id` | uuid | FK `semesters(id)` |
+| `subject_id` | uuid | FK `subjects(id)` |
+| `class_id` | uuid | FK `classes(id)` |
+| `scheme_id` | uuid | FK `grading_schemes(id)` ON DELETE SET NULL |
+| `formative_score` | numeric(5,2) | NULL |
+| `summative_score` | numeric(5,2) | NULL |
+| `attendance_score` | numeric(5,2) | NULL |
+| `final_score` | numeric(5,2) | NOT NULL |
+| `weights_snapshot` | jsonb | NOT NULL |
+| `status` | enum `final_grade_status` | NOT NULL DEFAULT `DRAFT` |
+| `calculated_at` | timestamptz | NOT NULL DEFAULT now() |
+| `locked_at` | timestamptz | NULL |
+| `locked_by` | uuid | FK `users(id)`, NULL |
+| `updated_at` | timestamptz | NOT NULL DEFAULT now() |
+
+PK komposit `(student_id, semester_id, subject_id)`. Index `(semester_id, class_id, subject_id)`. CHECK setiap skor 0–100. `weights_snapshot` menyimpan bobot dan kebijakan absensi saat finalisasi agar rapor historis tidak berubah.
+
 ---
 
 ## 5. Index Wajib
@@ -457,6 +565,14 @@ CREATE UNIQUE INDEX uq_class_subject ON class_subjects(class_id, subject_id);
 CREATE INDEX idx_teaching_assignments_teacher ON teaching_assignments(teacher_id);
 CREATE INDEX idx_schedule_runs_semester_status ON schedule_runs(semester_id, status);
 CREATE INDEX idx_calendar_events_semester_range ON semester_calendar_events(semester_id, start_date, end_date);
+
+CREATE UNIQUE INDEX assessment_categories_name_mode_unique ON assessment_categories(name, default_mode) WHERE deleted_at IS NULL;
+CREATE UNIQUE INDEX grading_schemes_semester_subject_unique ON grading_schemes(semester_id, subject_id) WHERE deleted_at IS NULL;
+CREATE UNIQUE INDEX assessments_scope_title_unique ON assessments(semester_id, class_id, subject_id, title) WHERE deleted_at IS NULL;
+CREATE INDEX assessments_scope_idx ON assessments(semester_id, class_id, subject_id);
+CREATE INDEX assessments_teacher_idx ON assessments(teacher_id, semester_id);
+CREATE INDEX grade_entries_student_idx ON grade_entries(student_id);
+CREATE INDEX final_grades_scope_idx ON final_grades(semester_id, class_id, subject_id);
 ```
 
 ---
@@ -501,6 +617,24 @@ Rollback otomatis jika salah satu insert gagal.
 - Kembalikan enrollment asal ke `ACTIVE` dan kosongkan `promotion_batch_id`.
 - Batch menjadi `CANCELLED` + `cancelled_at`.
 - Catat audit.
+
+### 6.4 Finalisasi nilai kelas-mapel
+
+```text
+BEGIN
+  validasi permission finalize:nilai
+  hitung nilai formatif, sumatif, absensi, dan nilai akhir dari assessment + grade_entries + journals
+  tolak jika ada komponen berbobot yang belum lengkap
+  UPSERT final_grades (snapshot + weights_snapshot, status FINAL)
+  INSERT audit_logs (nilai.finalize)
+COMMIT
+```
+
+### 6.5 Kunci / unlock nilai
+
+- Lock: ubah semua `final_grades` scope menjadi `LOCKED`, set `locked_at`/`locked_by`; asesmen scope menjadi `LOCKED`; audit `nilai.lock`.
+- Unlock: hanya Admin, alasan wajib; final grades kembali `DRAFT`, asesmen kembali `SUBMITTED`; audit `nilai.unlock`.
+- Selama ada final grade `FINAL`/`LOCKED`, perubahan asesmen dan nilai siswa ditolak di data-access.
 
 ---
 
@@ -569,6 +703,30 @@ GROUP BY s.id, s.name, s.nisn
 ORDER BY s.name;
 ```
 
+### Nilai siswa per kelas + mapel + semester
+
+```sql
+SELECT s.id AS student_id, s.name, s.nisn,
+       a.mode, a.title, a.max_score, a.weight,
+       ge.score
+FROM student_enrollments e
+JOIN students s ON s.id = e.student_id
+JOIN classes c ON c.id = e.class_id
+CROSS JOIN assessments a
+LEFT JOIN grade_entries ge
+  ON ge.assessment_id = a.id AND ge.student_id = s.id
+WHERE e.class_id = $classId
+  AND e.academic_year_id = $academicYearId
+  AND e.status = 'ACTIVE'
+  AND a.semester_id = $semesterId
+  AND a.class_id = $classId
+  AND a.subject_id = $subjectId
+  AND a.deleted_at IS NULL
+ORDER BY s.name, a.mode, a.date;
+```
+
+Nilai formatif/sumatif = rata-rata berbobot `(score / max_score × 100)` per mode. Nilai absensi dihitung dari `journals` + `attendance_records`; `ALPA_ONLY` hanya mengurangi alpa, `ALL_ABSENCES` mengurangi semua status tidak hadir. Finalisasi memakai transaksi dan menyimpan `weights_snapshot`.
+
 ---
 
 ## 8. Aturan Integritas (Checklist Review)
@@ -591,6 +749,14 @@ ORDER BY s.name;
 - [x] Jumlah JP assignment = JP `class_subject`; guru assignment terpetakan di `teacher_subjects`.
 - [x] Draft `schedule_runs` tidak mengubah `schedules` sebelum commit.
 - [x] Rentang event kalender berada di dalam semester, tidak overlap, dan libur tidak menghapus jurnal.
+- [x] Formatif dan sumatif berada di satu tabel `assessments` dengan `mode`; kategori dapat dikonfigurasi.
+- [x] Kategori wajib punya mode; nama sama boleh dipakai sekali per mode; asesmen wajib memakai kategori dengan mode yang sama.
+- [x] Tahun ajaran nilai diturunkan dari `semester_id`, tidak disimpan ganda.
+- [x] Bobot absensi + formatif + sumatif = 100 per semester + mapel.
+- [x] Nilai asesmen divalidasi 0..`max_score` dan dinormalisasi ke 0–100 saat dihitung.
+- [x] Finalisasi diblokir jika komponen berbobot belum lengkap.
+- [x] `final_grades` adalah snapshot; perubahan skema/asesmen tidak mengubah rapor final tanpa unlock.
+- [x] Lock/unlock nilai dicatat di audit; unlock hanya Admin.
 
 ---
 
@@ -604,4 +770,6 @@ npm run db:seed       # seed admin, waka, guru, kelas, siswa, jadwal
 ```
 
 Konfigurasi ada di `drizzle.config.ts`. Semua migration disimpan di `drizzle/` dan wajib di-commit.
+
+Migration penilaian: `drizzle/0003_grading_assessment.sql` (enum, 5 tabel, index, constraint), `drizzle/0004_real_luminals.sql` (mode kategori wajib + unique nama/mode), dan `drizzle/0005_category_modes_backfill.sql` (backfill kategori ambigu). Seed penilaian bersifat idempotent: jika database sudah punya pengguna, `npm run db:seed` tetap memastikan kategori asesmen default (11 baris) dan skema nilai default untuk semester aktif tersedia.
 

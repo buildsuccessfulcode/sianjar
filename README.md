@@ -1,6 +1,6 @@
 # SiJAR
 
-Sistem Informasi Jurnal Mengajar, Jadwal, dan Absensi untuk sekolah. Satu input jurnal per pertemuan menghasilkan riwayat mengajar, absensi siswa, monitoring Waka Kurikulum, dan rekap lintas tahun ajaran.
+Sistem Informasi Akademik Sekolah. Mengelola jurnal mengajar, jadwal, absensi, penilaian siswa, kurikulum, kalender akademik, dan kenaikan kelas dalam satu tempat. Satu input jurnal per pertemuan menghasilkan riwayat mengajar, absensi siswa, monitoring Waka Kurikulum, dan rekap lintas tahun ajaran.
 
 ## Stack
 

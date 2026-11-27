@@ -14,6 +14,7 @@ import {
   CalendarDays,
   CalendarOff,
   ChevronDown,
+  ClipboardCheck,
   ClipboardList,
   GraduationCap,
   History,
@@ -25,13 +26,16 @@ import {
   NotebookPen,
   School,
   Shuffle,
+  SlidersHorizontal,
   Sparkles,
+  Tags,
   UserCog,
   Users,
   X,
 } from "lucide-react";
 
 import { Button, buttonVariants } from "@/components/ui/button";
+import { Logo } from "@/components/domain/logo";
 import type { Role } from "@/db/schema/enums";
 import { hasPermission } from "@/lib/permissions";
 import { cn, initials } from "@/lib/utils";
@@ -79,6 +83,12 @@ const sections: NavSection[] = [
         show: () => true,
       },
       {
+        href: "/nilai",
+        label: "Penilaian",
+        icon: <ClipboardCheck className="h-5 w-5" />,
+        show: (roles) => hasPermission(roles, "read:nilai_own"),
+      },
+      {
         href: "/rekap/absensi",
         label: "Rekap Absensi",
         icon: <ClipboardList className="h-5 w-5" />,
@@ -107,6 +117,18 @@ const sections: NavSection[] = [
         label: "Kalender Akademik",
         icon: <CalendarOff className="h-5 w-5" />,
         show: (roles) => hasPermission(roles, "manage:kalender_akademik"),
+      },
+      {
+        href: "/nilai/skema",
+        label: "Skema Nilai",
+        icon: <SlidersHorizontal className="h-5 w-5" />,
+        show: (roles) => hasPermission(roles, "manage:grading_scheme"),
+      },
+      {
+        href: "/nilai/kategori",
+        label: "Kategori Nilai",
+        icon: <Tags className="h-5 w-5" />,
+        show: (roles) => hasPermission(roles, "manage:assessment_categories"),
       },
       {
         href: "/guru-mapel",
@@ -183,6 +205,9 @@ const pageTitles: Record<string, string> = {
   "/jadwal/generate": "Generate Jadwal",
   "/kurikulum": "Kurikulum Kelas",
   "/kalender-akademik": "Kalender Akademik",
+  "/nilai": "Penilaian",
+  "/nilai/skema": "Skema Nilai",
+  "/nilai/kategori": "Kategori Nilai",
   "/akun/password": "Ubah Password",
 };
 
@@ -195,32 +220,18 @@ function isActive(pathname: string, href: string) {
       !pathname.startsWith("/jadwal/generate")
     );
   }
+  if (href === "/nilai") {
+    return (
+      pathname.startsWith("/nilai/") &&
+      !pathname.startsWith("/nilai/skema") &&
+      !pathname.startsWith("/nilai/kategori")
+    );
+  }
   return pathname.startsWith(`${href}/`);
 }
 
 function Brand({ collapsed = false }: { collapsed?: boolean }) {
-  return (
-    <div
-      className={cn(
-        "flex items-center",
-        collapsed ? "justify-center" : "gap-3",
-      )}
-    >
-      <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-indigo-600 text-white shadow-sm">
-        <BookOpenCheck className="h-5 w-5" />
-      </div>
-      {collapsed ? null : (
-        <div className="min-w-0">
-          <p className="text-xl font-bold tracking-tight text-slate-900">
-            SiJAR
-          </p>
-          <p className="text-[11px] font-medium text-slate-400">
-            Jurnal &amp; Absensi
-          </p>
-        </div>
-      )}
-    </div>
-  );
+  return <Logo collapsed={collapsed} subtitle="Akademik Sekolah" />;
 }
 
 export function AppShell({
@@ -543,7 +554,7 @@ export function AppShell({
 
         <main
           id="main-content"
-          className="mx-auto w-full max-w-7xl px-4 py-6 sm:px-6 lg:px-8 lg:py-8"
+          className="mx-auto w-full max-w-[1600px] px-3 py-6 sm:px-4 lg:px-6 lg:py-8"
         >
           {children}
         </main>

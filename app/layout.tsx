@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import { Suspense } from "react";
 
@@ -17,12 +17,18 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
+  applicationName: "SiJAR",
   title: {
     default: "SiJAR",
     template: "%s · SiJAR",
   },
   description:
-    "Sistem Informasi Jurnal Mengajar, Jadwal, dan Absensi untuk sekolah.",
+    "Sistem Informasi Akademik Sekolah untuk mengelola jurnal mengajar, jadwal, absensi, dan penilaian siswa dalam satu tempat.",
+};
+
+export const viewport: Viewport = {
+  colorScheme: "light",
+  themeColor: "#4f46e5",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {

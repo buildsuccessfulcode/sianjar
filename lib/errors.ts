@@ -27,9 +27,13 @@ export class ValidationError extends Error {
 }
 
 export function pgErrorCode(error: unknown): string | undefined {
-  if (typeof error === "object" && error !== null && "code" in error) {
+  if (typeof error !== "object" || error === null) return undefined;
+  if ("code" in error) {
     const code = (error as { code?: unknown }).code;
-    return typeof code === "string" ? code : undefined;
+    if (typeof code === "string") return code;
+  }
+  if ("cause" in error) {
+    return pgErrorCode((error as { cause?: unknown }).cause);
   }
   return undefined;
 }

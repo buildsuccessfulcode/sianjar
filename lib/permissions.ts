@@ -15,6 +15,13 @@ export const PERMISSIONS = [
   "execute:promotion",
   "cancel:promotion_batch",
   "read:audit_log",
+  "read:nilai_own",
+  "manage:nilai_own",
+  "read:nilai_all",
+  "manage:assessment_categories",
+  "manage:grading_scheme",
+  "finalize:nilai",
+  "read:rapor",
 ] as const;
 
 export type Permission = (typeof PERMISSIONS)[number];
@@ -33,12 +40,22 @@ export const ROLE_PERMISSIONS: Record<Role, Permission[]> = {
     "read:rekap_absensi",
     "manage:promotion_rules",
     "read:audit_log",
+    "read:nilai_own",
+    "manage:nilai_own",
+    "read:nilai_all",
+    "manage:assessment_categories",
+    "manage:grading_scheme",
+    "finalize:nilai",
+    "read:rapor",
   ],
   GURU: [
     "read:jadwal_own",
     "create:jurnal_own",
     "create:absensi_own_jurnal",
     "read:rekap_absensi",
+    "read:nilai_own",
+    "manage:nilai_own",
+    "read:rapor",
   ],
 };
 

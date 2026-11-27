@@ -1,6 +1,6 @@
 # Dokumentasi SiJAR
 
-Dokumen ini adalah sumber kebenaran (source of truth) proyek **SiJAR — Sistem Informasi Jurnal Mengajar, Jadwal, dan Absensi**. Semua keputusan implementasi harus dapat ditelusuri ke salah satu dokumen di bawah. Jika perilaku aplikasi berubah, perbarui dokumen terlebih dahulu, lalu sesuaikan kode.
+Dokumen ini adalah sumber kebenaran (source of truth) proyek **SiJAR — Sistem Informasi Akademik Sekolah**. SiJAR mengelola jurnal mengajar, jadwal, absensi, penilaian siswa, kurikulum dan generator jadwal, kalender akademik, kenaikan kelas, serta audit log dalam satu tempat. Semua keputusan implementasi harus dapat ditelusuri ke salah satu dokumen di bawah. Jika perilaku aplikasi berubah, perbarui dokumen terlebih dahulu, lalu sesuaikan kode.
 
 ## Urutan baca
 
@@ -14,11 +14,11 @@ Dokumen ini adalah sumber kebenaran (source of truth) proyek **SiJAR — Sistem 
 
 ## Dokumen diskusi
 
-Dokumen berikut adalah usulan yang **belum menjadi source of truth**. Setelah keputusan diambil, isinya dipindahkan ke dokumen di atas.
+Dokumen berikut adalah catatan perencanaan. Keputusan yang sudah diambil dipindahkan ke dokumen source of truth di atas.
 
 | Dokumen | Isi | Status |
 |---|---|---|
-| [rencana-penilaian-siswa.md](./rencana-penilaian-siswa.md) | Rencana modul nilai, pemetaan kurikulum, analisis kapasitas Neon Free, dan pertanyaan untuk pihak sekolah | DRAFT — bahan diskusi |
+| [rencana-penilaian-siswa.md](./rencana-penilaian-siswa.md) | Rencana modul nilai, pemetaan kurikulum, analisis kapasitas Neon Free, dan keputusan kebijakan penilaian | Diimplementasikan 2026-11-27; keputusan sudah dipindahkan ke dokumen source of truth |
 | [rencana-generator-jadwal.md](./rencana-generator-jadwal.md) | Rencana generator jadwal, JP mapel per kelas, pembagian JP ke guru, hari aktif per semester, jam per hari, dan penanda hari libur | Diimplementasikan 2026-11-27; keputusan sudah dipindahkan ke dokumen source of truth |
 
 ## Aturan sinkronisasi

@@ -18,6 +18,7 @@ export function ActionForm({
   cancelHref,
   onCancel,
   className,
+  readOnly = false,
 }: {
   action: (state: ActionState, formData: FormData) => Promise<ActionState>;
   children: ReactNode;
@@ -26,6 +27,7 @@ export function ActionForm({
   cancelHref?: string;
   onCancel?: () => void;
   className?: string;
+  readOnly?: boolean;
 }) {
   const [state, formAction] = useActionState(action, initialActionState);
   const { toast } = useToast();
@@ -40,6 +42,12 @@ export function ActionForm({
       variant: state.status === "success" ? "success" : "error",
     });
   }, [state, toast]);
+
+  if (readOnly) {
+    return (
+      <div className={cn("space-y-4", className)}>{children}</div>
+    );
+  }
 
   return (
     <FormStateContext.Provider value={{ fieldErrors: state.fieldErrors }}>

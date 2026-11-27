@@ -22,6 +22,21 @@
 
 ---
 
+## 1.1 Brand Identity
+
+- **Nama produk:** SiJAR — Sistem Informasi Akademik Sekolah.
+- **Konsep logo:** monogram **S** putih yang menyatu dengan bentuk buku terbuka di atas tile indigo bergradien. Buku melambangkan jurnal mengajar, sedangkan monogram menguatkan inisial SiJAR.
+- **Warna logo:** gradien `#6366F1` → `#4F46E5` → `#3730A3` dengan mark putih.
+- **Varian aset:** app icon, mark transparan, mark mono, dan lockup horizontal di `public/brand/`.
+- **Implementasi UI:** komponen `LogoMark` dan `Logo` di `components/domain/logo.tsx`; dipakai pada sidebar (`app-shell`) dan halaman login.
+- **Favicon dan PWA:** `app/icon.svg`, `app/favicon.ico`, `app/apple-icon.png`, ikon PWA di `public/icons/` (192, 512, maskable 512), serta `app/manifest.ts`.
+- **Ukuran minimum:** 24 px untuk mark digital, 12 mm untuk cetak.
+- **Clear space:** minimal 25% tinggi mark pada semua sisi.
+- **Latar:** gunakan app icon penuh pada latar terang maupun gelap; gunakan varian mono untuk satu warna atau watermark.
+- **Jangan:** meregangkan, memutar, mengganti warna mark, atau menambahkan bayangan pada mark.
+
+---
+
 ## 2. Design Token
 
 ### Warna
@@ -59,7 +74,7 @@
 - Spacing kelipatan 4: 4, 8, 12, 16, 24, 32, 48.
 - Radius: `sm 6px`, `md 8px`, `lg 8px` untuk tombol/input, `2xl 16px` untuk kartu, `full` untuk pill.
 - Shadow kartu: `0 1px 3px rgba(16,24,40,.05)`.
-- Container konten maksimum 1200 px; padding halaman 16 px mobile / 24–32 px desktop.
+- Container konten maksimum 1600 px; padding halaman 12 px mobile / 16 px tablet / 24 px desktop.
 
 ---
 
@@ -79,6 +94,9 @@ Guru
 ├── /jurnal                   riwayat jurnal milik sendiri
 ├── /jurnal/isi/[scheduleId]?date=YYYY-MM-DD
 ├── /jurnal/[id]              detail
+├── /nilai                    daftar kelas-mapel yang diajar + progres
+├── /nilai/[classId]/[subjectId]?semesterId=...  asesmen + rekap + finalisasi
+├── /nilai/asesmen/[assessmentId]                grid input nilai
 └── /rekap/absensi
 
 Admin
@@ -95,6 +113,9 @@ Admin
 ├── /kurikulum                JP mapel per kelas + pembagian guru
 ├── /kalender-akademik        event libur/ujian/kegiatan
 ├── /jurnal                   monitoring semua jurnal
+├── /nilai                    semua kelas-mapel
+├── /nilai/skema              skema bobot per semester + mapel
+├── /nilai/kategori           kategori asesmen
 ├── /rekap/absensi
 ├── /promosi
 └── /audit
@@ -108,6 +129,9 @@ Waka Kurikulum
 ├── /kalender-akademik        event libur/ujian/kegiatan
 ├── /guru-mapel               mapping guru–mapel
 ├── /jurnal                   monitoring
+├── /nilai                    semua kelas-mapel + finalisasi
+├── /nilai/skema              skema bobot per semester + mapel
+├── /nilai/kategori           kategori asesmen
 ├── /rekap/absensi
 ├── /promosi                  pratinjau (tanpa commit)
 └── /audit                    read-only
@@ -400,6 +424,45 @@ Siswa yang sudah terdaftar pada tahun ajaran ini dilewati.
 - Berhasil mengubah password menampilkan toast sukses; tidak memaksa logout, tetapi login berikutnya wajib memakai password baru.
 - Password saat ini salah ditampilkan sebagai pesan error pada form tanpa membocorkan detail hash.
 
+### 4.9 Penilaian Siswa
+
+**Daftar nilai (`/nilai`)**
+
+- Filter semester; guru melihat kelas-mapel dari jadwalnya, Admin/Waka melihat semua.
+- Tabel: kelas, mapel, guru, jumlah asesmen, jumlah siswa, status finalisasi, tombol **Buka Nilai**.
+- Stat card: jumlah kelas-mapel, asesmen, dan kelas-mapel yang sudah final.
+- Aksi cepat ke **Skema Nilai** dan **Kategori** sesuai permission.
+
+**Detail kelas-mapel (`/nilai/[classId]/[subjectId]`)**
+
+- Header: mapel + kelas + semester/tahun ajaran.
+- Stat card: siswa aktif, jumlah asesmen, nilai lengkap, status rapor.
+- Card skema: bobot absensi/formatif/sumatif, kebijakan absensi, pembulatan.
+- Tabel asesmen: mode (Formatif/Sumatif), kategori + judul, tanggal, maks, bobot, progres `terisi/siswa`, status, aksi input/ubah/hapus.
+- Form asesmen: pilih mode terlebih dahulu; dropdown kategori hanya menampilkan kategori dengan mode yang sama. Kategori tanpa mode tidak ada.
+- Tabel rekap siswa: formatif, sumatif, absensi, nilai akhir, status, dan komponen yang belum lengkap.
+- Card finalisasi: blokir jika belum lengkap; tombol Finalisasi → Kunci → Unlock (Admin + alasan).
+- Setelah status `FINAL`/`LOCKED`, header menampilkan tombol **Unduh Nilai Akhir** untuk mengunduh daftar nilai akhir `.xlsx` dari snapshot `final_grades`. Tombol tidak muncul saat masih `DRAFT`.
+
+**Grid nilai (`/nilai/asesmen/[assessmentId]`)**
+
+- Satu baris per siswa; input nilai 0..max dan catatan opsional.
+- Status per siswa terisi/kosong; form native + Server Action.
+- Mode baca jika asesmen sudah final/terkunci atau pengguna tidak berhak.
+
+**Skema (`/nilai/skema`)**
+
+- Filter semester; tabel mapel dengan bobot absensi/formatif/sumatif, kebijakan, status default/tersimpan.
+- Modal per mapel: tiga bobot (total 100%), kebijakan absensi, pembulatan, KKTP.
+- Peringatan kebijakan absensi: default hanya alpa yang mengurangi; sakit/izin/dispensasi tidak menurunkan nilai akademik.
+
+**Kategori (`/nilai/kategori`)**
+
+- Tabel kategori: nama, mode (Formatif/Sumatif), urutan, status.
+- Modal tambah/ubah: mode wajib dipilih; hanya Formatif atau Sumatif.
+- Nama kategori unik per mode, jadi “Praktik” boleh ada untuk Formatif dan Sumatif.
+- Nonaktifkan kategori tanpa menghapus asesmen lama.
+
 ---
 
 ## 5. Komponen Inventory
@@ -437,6 +500,13 @@ Siswa yang sudah terdaftar pada tahun ajaran ini dilewati.
 | `StudentTable` | `components/domain/student-table.tsx` | Tabel siswa, edit/nonaktifkan, seleksi massal status aktif |
 | `JournalTable` | halaman jurnal | Daftar/riwayat jurnal |
 | `PromotionPreview` | halaman promosi | Ringkasan mapping + commit |
+| `GradingScopeTable` | halaman `/nilai` | Daftar kelas-mapel + progres + status final |
+| `AssessmentFields` | `components/domain/assessment-fields.tsx` | Form asesmen; filter kategori sesuai mode |
+| `AssessmentTable` | halaman detail nilai | Daftar asesmen formatif/sumatif + aksi |
+| `GradeGrid` | halaman asesmen | Grid input nilai per siswa |
+| `GradeSummaryTable` | halaman detail nilai | Rekap formatif, sumatif, absensi, nilai akhir |
+| `GradingSchemeTable` | halaman skema | Bobot per mapel + modal konfigurasi |
+| `AssessmentCategoryTable` | halaman kategori | Master kategori asesmen |
 
 Presentational component tidak boleh melakukan query DB. Data fetching ada di Server Component/data access.
 

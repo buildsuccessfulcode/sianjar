@@ -2,12 +2,81 @@
 
 | Field | Value |
 |---|---|
-| Status | **DRAFT** — bahan diskusi dengan pihak sekolah, belum menjadi keputusan implementasi |
-| Tanggal | 2026-10-29 |
-| Konteks | Penambahan modul nilai: tugas, ulangan, ASTS, ASAT, praktik, dan komponen lain |
+| Status | **DIPUTUSKAN** — hasil diskusi dengan Waka Kurikulum; menjadi acuan implementasi |
+| Tanggal | 2026-10-29 (diperbarui 2026-11-27) |
+| Konteks | Penambahan modul nilai: asesmen formatif, asesmen sumatif, absensi, dan nilai rapor |
 | Dokumen terkait | [prd.md](./prd.md), [database-concept.md](./database-concept.md), [ui-ux-concept.md](./ui-ux-concept.md), [architecture.md](./architecture.md) |
 
-> Dokumen ini adalah **usulan**, bukan source of truth final. Setelah keputusan sekolah diambil, keputusan tersebut dipindahkan ke `prd.md`, `database-concept.md`, `ui-ux-concept.md`, dan `implementation-status.md`.
+> Dokumen ini sudah memuat keputusan final. Ringkasan keputusan ada di Bagian 0; detail implementasi mengikuti `prd.md`, `database-concept.md`, `ui-ux-concept.md`, dan `architecture.md`.
+
+---
+
+## 0. Keputusan Final (2026-11-27)
+
+Keputusan hasil diskusi dengan Waka Kurikulum:
+
+| Topik | Keputusan |
+|---|---|
+| Formatif dan sumatif | **Keduanya masuk perhitungan nilai rapor** |
+| Model asesmen | Satu tabel `assessments` dengan `mode = FORMATIF \| SUMATIF` |
+| Nama asesmen | Tabel `assessment_categories` (dapat dikelola, mode wajib) + `title` bebas |
+| Skema bobot | Per **semester + mapel**; tiga komponen: absensi, formatif, sumatif |
+| Bobot | Persentase 0–100; total ketiga komponen = 100 |
+| Kebijakan absensi | `ALPA_ONLY` (default) atau `ALL_ABSENCES`; dapat diatur per skema |
+| Komponen kosong | **Finalisasi diblokir** sampai komponen berbobot lengkap |
+| Bobot internal asesmen | Opsional per asesmen; default sama rata |
+| Nilai akhir | Snapshot `final_grades`; status `DRAFT` → `FINAL` → `LOCKED` |
+| Unlock | Hanya Admin, dengan alasan dan audit |
+| P5/PKL/UKK | Di luar fase 1; model terpisah |
+
+### 0.1 Kebijakan absensi
+
+Rekomendasi kesiswaan dan kurikulum:
+
+- `ALPA` adalah ketidakhadiran tanpa alasan sah dan **mengurangi** nilai kehadiran.
+- `SAKIT`, `IZIN`, dan `DISPENSASI` adalah alasan sah dan **tidak mengurangi** nilai akademik, tetapi tetap dicatat.
+- `DISPENSASI` untuk kegiatan sekolah diperlakukan seperti hadir.
+- Kebijakan `ALL_ABSENCES` tetap tersedia untuk sekolah yang ingin semua ketidakhadiran mengurangi nilai, tetapi bukan default.
+
+Rumus:
+
+```text
+ALPA_ONLY:
+  nilai_absensi = (total_sesi - jumlah_ALPA) / total_sesi × 100
+
+ALL_ABSENCES:
+  nilai_absensi = (total_sesi - sakit - izin - alpa - dispensasi)
+                  / total_sesi × 100
+```
+
+`total_sesi` dihitung dari jurnal per kelas + mapel + semester. Jika belum ada jurnal dan bobot absensi > 0, komponen absensi dianggap belum lengkap.
+
+### 0.2 Rumus nilai akhir
+
+```text
+nilai_formatif = rata-rata berbobot asesmen FORMATIF
+nilai_sumatif  = rata-rata berbobot asesmen SUMATIF
+nilai_akhir    = (w_absensi × nilai_absensi
+                 + w_formatif × nilai_formatif
+                 + w_sumatif × nilai_sumatif) / 100
+```
+
+- Asesmen dengan `weight` kosong dihitung dengan bobot 1.
+- Nilai asesmen dinormalisasi ke 0–100: `score / max_score × 100`.
+- Pembulatan mengikuti `grading_schemes.rounding`.
+- Jika komponen berbobot belum lengkap, nilai akhir ditandai belum lengkap dan finalisasi ditolak.
+
+### 0.3 Cakupan implementasi fase 1
+
+- Master kategori asesmen.
+- Skema bobot per semester + mapel.
+- CRUD asesmen formatif/sumatif.
+- Grid input nilai per asesmen.
+- Rekap komponen dan finalisasi nilai per kelas + mapel.
+- Snapshot, lock, unlock dengan audit.
+- Hak akses Admin, Waka Kurikulum, dan Guru pemilik jadwal.
+
+Di luar fase 1: P5, PKL, UKK, remedial otomatis, ranking, akses siswa/orang tua, dan integrasi nilai ke promosi.
 
 ---
 
@@ -49,9 +118,9 @@ Catatan: istilah antar sekolah bisa berbeda (PTS/PAS/PAT vs ASTS/ASAS/ASAT). Sis
 
 ### 2.2 Prinsip penilaian yang disarankan
 
-1. **Formatif untuk belajar, sumatif untuk laporan.** Formatif tidak otomatis masuk nilai rapor.
+1. **Formatif dan sumatif sama-sama masuk nilai rapor**, sesuai keputusan Waka Kurikulum. Bobotnya diatur di skema penilaian.
 2. **Nilai akhir adalah turunan**, bukan input langsung. Guru menginput komponen; sistem menghitung.
-3. **Bobot fleksibel per mapel/jurusan.** Mapel praktik dan mapel umum bisa punya bobot berbeda.
+3. **Bobot fleksibel per semester + mapel.** Mapel praktik dan mapel umum bisa punya bobot berbeda.
 4. **Nilai rapor adalah snapshot.** Setelah difinalisasi, perubahan komponen tidak boleh mengubah rapor lama tanpa proses unlock dan audit.
 5. **P5, PKL, dan UKK tidak dicampur** ke nilai mapel reguler.
 
@@ -125,19 +194,13 @@ Contoh yang perlu disepakati:
 - Apakah bobot ditetapkan per tahun ajaran atau sekali untuk seterusnya?
 - Apakah bobot boleh diubah setelah nilai diisi? Jika ya, bagaimana mencegah rapor berubah?
 
-**Rekomendasi:** Bobot ditetapkan **Admin/Waka per tahun + semester + mapel** (opsional per jurusan). Guru tidak mengubah bobot; guru hanya mengisi nilai. Perubahan bobot setelah finalisasi memerlukan unlock + audit.
+**Keputusan:** Bobot ditetapkan **Admin/Waka per semester + mapel** (tahun ajaran diturunkan dari semester). Guru tidak mengubah bobot; guru hanya mengisi nilai. Perubahan bobot setelah finalisasi tidak mengubah snapshot rapor; unlock + audit diperlukan untuk menghitung ulang.
 
 ---
 
 ### Pertanyaan 3 — Formatif masuk rapor atau tidak
 
-**Pertanyaan:** Apakah nilai tugas/kuis/formatif dihitung ke nilai akhir?
-
-- **Opsi A — Ya, dengan bobot tertentu.** Umum di banyak sekolah.
-- **Opsi B — Tidak, hanya sebagai umpan balik.** Lebih sesuai semangat asesmen formatif.
-- **Opsi C — Tergantung mapel.**
-
-**Rekomendasi:** **Opsi C**, dengan flag `counts_toward_final` per asesmen/kategori. Sekolah dapat memutuskan per mapel.
+**Keputusan:** **Formatif dan sumatif sama-sama masuk nilai akhir.** Tidak ada flag `counts_toward_final` pada fase 1. Bobot formatif dan sumatif diatur di `grading_schemes` per semester + mapel. Jika sekolah ingin mengecualikan suatu asesmen, asesmen tersebut tidak perlu dibuat atau bobot internalnya diatur 0.
 
 ---
 
@@ -268,38 +331,41 @@ Contoh yang perlu disepakati:
 ### 4.2 ERD ringkas
 
 ```text
-grading_schemes ──< assessments ──< grade_entries >── students
-                         │
-                         ├── academic_years
-                         ├── semesters
-                         ├── classes
-                         ├── subjects
-                         └── users (guru)
+assessment_categories ──< assessments ──< grade_entries >── students
+                              │
+                              ├── semesters (tahun ajaran diturunkan)
+                              ├── classes
+                              ├── subjects
+                              └── users (guru)
 
-final_grades >── students, classes, subjects, semesters
+grading_schemes >── semesters, subjects
+final_grades >── students, classes, subjects, semesters, grading_schemes
 ```
 
 ### 4.3 Enum baru
 
 | Enum | Nilai |
 |---|---|
-| `assessment_category` | `TUGAS`, `KUIS`, `PRAKTIK`, `PROYEK`, `ULANGAN`, `ASTS`, `ASAT`, `PKL`, `UKK`, `LAINNYA` |
 | `assessment_mode` | `FORMATIF`, `SUMATIF` |
-| `assessment_status` | `DRAFT`, `OPEN`, `CLOSED`, `LOCKED` |
+| `assessment_status` | `DRAFT`, `SUBMITTED`, `LOCKED` |
 | `final_grade_status` | `DRAFT`, `FINAL`, `LOCKED` |
+| `attendance_policy` | `ALPA_ONLY`, `ALL_ABSENCES` |
+
+Nama kategori asesmen tidak memakai enum. Kategori disimpan di tabel `assessment_categories` agar istilah sekolah (PTS/PAS/PAT vs ASTS/ASAS/ASAT) dapat dikonfigurasi. Setiap kategori wajib memiliki mode `FORMATIF` atau `SUMATIF`; nama yang sama boleh dipakai sekali per mode (mis. Praktik Formatif dan Praktik Sumatif). Saat membuat asesmen, dropdown kategori difilter sesuai mode yang dipilih.
 
 ### 4.4 Tabel `grading_schemes`
 
-Menyimpan kebijakan bobot dan KKTP.
+Menyimpan kebijakan bobot per semester + mapel.
 
 | Kolom | Tipe | Constraint |
 |---|---|---|
 | `id` | uuid | PK |
-| `academic_year_id` | uuid | FK `academic_years(id)` |
 | `semester_id` | uuid | FK `semesters(id)` |
 | `subject_id` | uuid | FK `subjects(id)` |
-| `department_id` | uuid | FK `departments(id)`, NULL = semua jurusan |
-| `weights` | jsonb | NOT NULL, mis. `{"TUGAS":30,"ULANGAN":20,"ASTS":20,"ASAT":30}` |
+| `attendance_weight` | numeric(5,2) | NOT NULL DEFAULT 0 |
+| `formative_weight` | numeric(5,2) | NOT NULL DEFAULT 0 |
+| `summative_weight` | numeric(5,2) | NOT NULL DEFAULT 0 |
+| `attendance_policy` | enum `attendance_policy` | NOT NULL DEFAULT `ALPA_ONLY` |
 | `kktp` | numeric(5,2) | NULL |
 | `rounding` | smallint | NOT NULL DEFAULT 0 (jumlah desimal) |
 | `is_active` | boolean | NOT NULL DEFAULT true |
@@ -308,29 +374,26 @@ Menyimpan kebijakan bobot dan KKTP.
 | `deleted_at` | timestamptz | NULL |
 
 Constraint:
-- Bobot harus angka >= 0; total bobot > 0.
-- Satu kombinasi tahun + semester + mapel + jurusan hanya satu skema aktif.
-- Karena `department_id` bisa NULL, gunakan partial unique index untuk kasus NULL.
+- Setiap bobot >= 0 dan total ketiga bobot = 100.
+- Satu kombinasi semester + mapel hanya satu skema aktif (partial unique index pada `deleted_at IS NULL`).
 
 ### 4.5 Tabel `assessments`
 
-Satu baris per kegiatan penilaian per kelas.
+Satu baris per kegiatan penilaian per kelas. Tahun ajaran diturunkan dari `semester_id`, tidak disimpan ganda.
 
 | Kolom | Tipe | Constraint |
 |---|---|---|
 | `id` | uuid | PK |
-| `academic_year_id` | uuid | FK `academic_years(id)` |
 | `semester_id` | uuid | FK `semesters(id)` |
 | `class_id` | uuid | FK `classes(id)` |
 | `subject_id` | uuid | FK `subjects(id)` |
 | `teacher_id` | uuid | FK `users(id)` |
-| `category` | enum `assessment_category` | NOT NULL |
+| `category_id` | uuid | FK `assessment_categories(id)` |
 | `mode` | enum `assessment_mode` | NOT NULL |
 | `title` | varchar(150) | NOT NULL |
 | `date` | date | NULL |
 | `max_score` | numeric(5,2) | NOT NULL DEFAULT 100 |
-| `weight` | numeric(5,2) | NULL, bobot internal dalam kategori |
-| `counts_toward_final` | boolean | NOT NULL DEFAULT true |
+| `weight` | numeric(5,2) | NULL, bobot internal |
 | `status` | enum `assessment_status` | NOT NULL DEFAULT `DRAFT` |
 | `created_by` | uuid | FK `users(id)` |
 | `created_at`, `updated_at` | timestamptz | NOT NULL DEFAULT now() |
@@ -338,8 +401,9 @@ Satu baris per kegiatan penilaian per kelas.
 
 Constraint dan index:
 - CHECK `max_score > 0` dan `weight IS NULL OR weight >= 0`.
-- UNIQUE `(semester_id, class_id, subject_id, category, title)` untuk mencegah duplikasi.
-- Index `(semester_id, class_id, subject_id)`, `(teacher_id, semester_id)`, `(academic_year_id)`.
+- UNIQUE `(semester_id, class_id, subject_id, title)` WHERE `deleted_at IS NULL`.
+- Index `(semester_id, class_id, subject_id)`, `(teacher_id, semester_id)`, `(category_id)`.
+- Tidak ada `counts_toward_final`; formatif dan sumatif sama-sama masuk perhitungan sesuai bobot skema.
 
 ### 4.6 Tabel `grade_entries`
 
@@ -355,11 +419,11 @@ Constraint dan index:
 
 Constraint dan index:
 - PK komposit `(assessment_id, student_id)`.
-- CHECK `score IS NULL OR score BETWEEN 0 AND 100`.
-- CHECK `remedial_score IS NULL OR remedial_score BETWEEN 0 AND 100`.
+- CHECK `score IS NULL OR score >= 0`.
+- CHECK `remedial_score IS NULL OR remedial_score >= 0`.
 - Index `(student_id)` untuk rapor dan rekap siswa.
 
-Catatan: validasi `score <= assessment.max_score` dilakukan di server, karena melibatkan tabel lain.
+Catatan: validasi `score <= assessment.max_score` dilakukan di server, karena melibatkan tabel lain. Nilai dinormalisasi ke 0–100 saat perhitungan.
 
 ### 4.7 Tabel `final_grades`
 
@@ -371,18 +435,23 @@ Snapshot nilai akhir untuk rapor.
 | `semester_id` | uuid | FK `semesters(id)` |
 | `subject_id` | uuid | FK `subjects(id)` |
 | `class_id` | uuid | FK `classes(id)` |
-| `score` | numeric(5,2) | NOT NULL |
-| `predicate` | varchar(2) | NULL |
-| `description` | text | NULL |
+| `scheme_id` | uuid | FK `grading_schemes(id)` ON DELETE SET NULL |
+| `formative_score` | numeric(5,2) | NULL |
+| `summative_score` | numeric(5,2) | NULL |
+| `attendance_score` | numeric(5,2) | NULL |
+| `final_score` | numeric(5,2) | NOT NULL |
+| `weights_snapshot` | jsonb | NOT NULL |
 | `status` | enum `final_grade_status` | NOT NULL DEFAULT `DRAFT` |
 | `calculated_at` | timestamptz | NOT NULL DEFAULT now() |
 | `locked_at` | timestamptz | NULL |
 | `locked_by` | uuid | FK `users(id)`, NULL |
+| `updated_at` | timestamptz | NOT NULL DEFAULT now() |
 
 Constraint dan index:
 - PK komposit `(student_id, semester_id, subject_id)`.
 - Index `(semester_id, class_id, subject_id)` untuk rekap kelas/mapel.
-- CHECK `score BETWEEN 0 AND 100`.
+- CHECK setiap skor 0–100.
+- `weights_snapshot` menyimpan bobot dan kebijakan absensi saat finalisasi.
 
 ### 4.8 Opsional: penilaian per TP
 
@@ -406,34 +475,35 @@ Model terpisah, jangan dicampur ke `assessments` mapel:
 
 ## 5. Alur Pengguna dan UI
 
-### 5.1 Rute yang diusulkan
+### 5.1 Rute yang diimplementasikan
 
 | Rute | Pengguna | Isi |
 |---|---|---|
-| `/nilai` | Guru, Waka, Admin | Daftar kelas-mapel yang diajar + progres input |
-| `/nilai/[classId]/[subjectId]` | Guru, Waka, Admin | Daftar asesmen + ringkasan nilai |
-| `/nilai/asesmen/[assessmentId]` | Guru, Waka, Admin | Grid input nilai satu asesmen |
-| `/nilai/skema` | Admin, Waka | Pengaturan bobot, KKTP, predikat |
-| `/nilai/rekap` | Waka, Admin, Guru (kelas sendiri) | Rekap dan analitik |
-| `/rapor/[studentId]` | Guru, Wali kelas, Waka, Admin | Rapor siswa |
-| `/rapor/kelas/[classId]` | Wali kelas, Waka, Admin | Rapor satu kelas + finalisasi |
+| `/nilai` | Guru, Waka, Admin | Daftar kelas-mapel + progres input + status final |
+| `/nilai/[classId]/[subjectId]` | Guru pengampu, wali kelas, Waka, Admin | Daftar asesmen, rekap komponen, finalisasi/lock/unlock |
+| `/nilai/[classId]/[subjectId]/export` | Guru pengampu, wali kelas, Waka, Admin | Unduh daftar nilai akhir `.xlsx` dari snapshot (`FINAL`/`LOCKED`) |
+| `/nilai/asesmen/[assessmentId]` | Guru pengampu, Waka (read-only kecuali mengajar), Admin | Grid input nilai satu asesmen |
+| `/nilai/skema` | Admin, Waka | Bobot absensi/formatif/sumatif per semester + mapel, KKTP, kebijakan absensi |
+| `/nilai/kategori` | Admin, Waka | Master kategori asesmen |
+
+Fase lanjutan: `/rapor/[studentId]`, `/rapor/kelas/[classId]`, ranking, import nilai, dan rekap semua mapel per kelas.
 
 ### 5.2 Komponen UI
 
-- **Assessment form:** kategori, mode, judul, tanggal, nilai maksimum, bobot, apakah masuk nilai akhir.
-- **Grade grid:** baris siswa, kolom asesmen atau satu asesmen; input angka; indikator kosong; simpan draft; submit.
-- **Progress card:** berapa persen siswa sudah dinilai per asesmen.
-- **Scheme form:** tabel bobot per kategori, KKTP, pembulatan.
-- **Report card:** nilai per mapel, predikat, deskripsi, kehadiran, catatan wali kelas.
-- **Finalization modal:** ringkasan kelengkapan, konfirmasi lock, alasan unlock.
+- **Assessment form:** mode dipilih lebih dulu; kategori difilter sesuai mode, lalu judul, tanggal, nilai maksimum, bobot internal.
+- **Grade grid:** baris siswa; input nilai dan catatan; indikator terisi/kosong; simpan.
+- **Progress card:** jumlah siswa dinilai per asesmen, kelengkapan nilai, status final.
+- **Scheme form:** bobot absensi/formatif/sumatif (total 100%), kebijakan absensi, KKTP, pembulatan.
+- **Finalization card:** blokir jika belum lengkap; finalisasi, lock, unlock dengan alasan.
+- **Kategori form:** nama, mode wajib (Formatif/Sumatif), urutan. Nama unik per mode.
 
 ### 5.3 Perilaku penting
 
-- Simpan draft tanpa menghitung nilai akhir.
-- Submit menandai asesmen `CLOSED`; nilai masih bisa diubah sebelum finalisasi dengan izin.
-- Finalisasi menghitung `final_grades` dan mengubah status menjadi `FINAL`.
-- Lock mencegah perubahan; unlock hanya Admin dengan audit.
-- Import/export Excel mengikuti filter dan hak akses.
+- Simpan nilai memperbarui status asesmen menjadi `SUBMITTED` jika semua siswa terisi, selain itu `DRAFT`.
+- Finalisasi menghitung `final_grades` dan mengubah status menjadi `FINAL`; snapshot bobot disimpan.
+- Lock mencegah perubahan; unlock hanya Admin dengan alasan + audit.
+- Unduh nilai akhir tersedia setelah `FINAL`/`LOCKED`, memakai snapshot `final_grades`, dan ditolak (`409`) bila belum difinalisasi.
+- Perubahan skema/asesmen ditolak selama final grades berstatus `FINAL`/`LOCKED`.
 - Semua form memakai native `<form>` + Server Action + Zod, sesuai arsitektur proyek.
 
 ---
@@ -447,6 +517,7 @@ Model terpisah, jangan dicampur ke `assessments` mapel:
 | `read:nilai_own` | Ya | Ya | Ya |
 | `manage:nilai_own` | Ya | Ya (jika mengajar) | Ya (kelas/mapel sendiri) |
 | `read:nilai_all` | Ya | Ya | Tidak |
+| `manage:assessment_categories` | Ya | Ya | Tidak |
 | `manage:grading_scheme` | Ya | Ya | Tidak |
 | `finalize:nilai` | Ya | Ya | Tidak |
 | `read:rapor` | Ya | Ya | Ya (kelas/mapel sendiri) |
@@ -530,37 +601,37 @@ Estimasi bersifat kasar dan bergantung pada keputusan sekolah.
 
 **Output:** keputusan tertulis yang dipindahkan ke PRD.
 
-### Fase 1 — Schema dan dokumentasi (2–4 hari)
+### Fase 1 — Schema dan dokumentasi (2–4 hari) — ✅ selesai
 
-- Tambah enum dan 4 tabel inti.
+- Tambah enum dan 5 tabel inti.
 - Migration Drizzle, index, constraint.
 - Update `database-concept.md`, `prd.md`, `implementation-status.md`.
-- Seed contoh skema bobot dan asesmen.
+- Seed kategori asesmen dan skema bobot default (idempotent).
 
-### Fase 2 — Backend (4–6 hari)
+### Fase 2 — Backend (4–6 hari) — ✅ selesai
 
 - `lib/validators/grading.ts`.
+- `lib/grading/calculate.ts`.
 - `data-access/grading.ts`.
 - Permission matrix dan ownership check.
-- Server Actions: CRUD asesmen, bulk upsert nilai, hitung nilai akhir, finalisasi, unlock.
+- Server Actions: CRUD asesmen, bulk upsert nilai, hitung nilai akhir, finalisasi, lock/unlock.
 - Audit untuk aksi kritis.
-- Unit test rumus dan otorisasi.
+- Verifikasi rumus via smoke test; unit test otomatis menyusul.
 
-### Fase 3 — UI input (5–7 hari)
+### Fase 3 — UI input (5–7 hari) — ✅ selesai
 
 - Halaman daftar nilai dan progres.
 - Form asesmen.
 - Grid input nilai.
 - Form skema bobot.
-- Import/export Excel.
+- Master kategori.
 
-### Fase 4 — Rapor dan rekap (4–6 hari)
+### Fase 4 — Rapor dan rekap (4–6 hari) — ✅ sebagian
 
-- Perhitungan nilai akhir dan predikat.
+- Perhitungan nilai akhir dan komponen.
 - Snapshot `final_grades`.
-- Halaman rapor siswa dan kelas.
-- Finalisasi/lock.
-- Export rapor.
+- Rekap per kelas-mapel + finalisasi/lock/unlock.
+- Halaman rapor siswa/kelas, predikat/deskripsi, dan export rapor belum dibuat.
 
 ### Fase 5 — Lanjutan (opsional)
 

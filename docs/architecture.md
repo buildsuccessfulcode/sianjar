@@ -56,7 +56,7 @@ Kebijakan: lakukan audit dependency berkala, update patch/minor lebih dulu, dan 
 - **Cache Components dimatikan.** Dashboard bergantung pada session dan data real-time. `next.config.ts` tidak mengaktifkan `cacheComponents`/`partialPrefetching`. Halaman dashboard memakai dynamic rendering.
 - **Tidak memakai `middleware`/`proxy` untuk otorisasi.** Semua proteksi dilakukan di server component/data access/server action sesuai rekomendasi Next.js. Redirect optimistik ditangani `getCurrentUser()` di DAL.
 - **Tidak memakai Auth.js adapter.** Sesi JWT; `users` dan `user_roles` dibaca pada saat authorize/login. Ini menghindari tabel adapter tambahan.
-- **Server Actions adalah mutation layer.** Tidak ada route API CRUD kecuali export Excel rekap absensi dan unduh template import. Server Action upload memakai `bodySizeLimit: "6mb"` (file dibatasi 5 MB).
+- **Server Actions adalah mutation layer.** Tidak ada route API CRUD kecuali export Excel (rekap absensi dan nilai akhir) serta unduh template import. Server Action upload memakai `bodySizeLimit: "6mb"` (file dibatasi 5 MB).
 - **Form menggunakan native form + `useActionState`/`useFormStatus`.** Zod adalah sumber validasi tunggal.
 
 ---
@@ -67,6 +67,10 @@ Kebijakan: lakukan audit dependency berkala, update patch/minor lebih dulu, dan 
 app/
   layout.tsx                     root layout
   globals.css                    Tailwind + design token
+  icon.svg                       favicon SVG (file convention Next)
+  favicon.ico                    favicon fallback multi-size
+  apple-icon.png                 apple-touch-icon 180x180
+  manifest.ts                    web app manifest + ikon PWA
   page.tsx                       redirect ke /dashboard atau /login
   (auth)/
     login/page.tsx
@@ -78,6 +82,14 @@ app/
       page.tsx                   riwayat/monitoring
       isi/[scheduleId]/page.tsx  form jurnal (query: ?date=)
       [id]/page.tsx              detail
+      actions.ts
+    nilai/
+      page.tsx                   daftar kelas-mapel + progres
+      [classId]/[subjectId]/page.tsx  asesmen + rekap + finalisasi
+      [classId]/[subjectId]/export/route.ts  unduh nilai akhir .xlsx
+      asesmen/[assessmentId]/page.tsx grid input nilai
+      skema/page.tsx             skema bobot per semester + mapel
+      kategori/page.tsx          kategori asesmen
       actions.ts
     jadwal/
       page.tsx                   kalender + kelola jadwal
@@ -117,11 +129,16 @@ app/
 
 components/
   ui/                            primitives (button, input, badge, ...)
-  domain/                        komponen domain (app-shell, schedule-card, teaching-calendar, attendance-form, bulk-enrollment-form, enrollment-table)
+  domain/                        komponen domain (app-shell, logo, schedule-card, teaching-calendar, attendance-form, assessment-fields, bulk-enrollment-form, enrollment-table)
+
+public/
+  brand/                         sumber SVG logo (app icon, mark, mark mono, lockup horizontal)
+  icons/                         ikon PWA 192/512 + maskable 512 (turunan SVG)
 
 db/
   schema/                        definisi tabel Drizzle per domain
     curriculum.ts                class_subjects, teaching_assignments
+    grading.ts                   kategori, skema, asesmen, nilai, final grades
   index.ts                       export schema + tipe
   seed.ts                        seed data pilot
 
@@ -133,11 +150,13 @@ lib/
   date.ts                        timezone Asia/Jakarta, format tanggal
   utils.ts                       cn(), format helper
   pagination.ts                  parse page/perPage/sort + metadata + URL builder
+  grading/calculate.ts           rumus nilai formatif/sumatif/absensi/final (murni)
   schedule-generator/engine.ts   engine generator murni (greedy + restart)
   schedule-generator/types.ts    tipe input/output generator
   excel/students.ts              template + parsing Excel import siswa (server-only)
   excel/attendance-recap.ts      builder workbook laporan analitik rekap absensi (server-only)
-  validators/                    schema Zod per domain (curriculum, schedule-generation, calendar)
+  excel/final-grades.ts          builder workbook daftar nilai akhir rapor dari snapshot (server-only)
+  validators/                    schema Zod per domain (curriculum, schedule-generation, calendar, grading)
   audit.ts                       helper pencatatan audit
 
 data-access/                    query + aturan bisnis + otorisasi
@@ -146,6 +165,7 @@ data-access/                    query + aturan bisnis + otorisasi
   time-slots.ts                  susunan jam per hari, istirahat, sholat
   semester-days.ts               hari aktif per semester
   curriculum.ts                  JP mapel per kelas + pembagian guru
+  grading.ts                     kategori, skema, asesmen, nilai, absensi, finalisasi/lock
   schedule-generation.ts         readiness, draft run, commit/cancel generator
   calendar.ts                    event kalender libur/ujian + lookup tanggal
   journals.ts
@@ -284,12 +304,23 @@ export function requireRole(user, role): void
 
 Permission tambahan: `manage:kurikulum` (ADMIN + WAKA_KURIKULUM) untuk JP mapel per kelas dan pembagian guru; `manage:kalender_akademik` (ADMIN + WAKA_KURIKULUM) untuk event libur/ujian; generator memakai `manage:jadwal`.
 
+Permission penilaian:
+- `read:nilai_own`, `manage:nilai_own`, `read:rapor` — semua role; akses data dibatasi kepemilikan.
+- `read:nilai_all`, `manage:assessment_categories`, `manage:grading_scheme`, `finalize:nilai` — Admin + Waka.
+- Admin dapat mengelola semua kelas-mapel; Waka dapat membaca semua dan memfinalisasi, tetapi input nilai tetap mengikuti jadwal yang diajar.
+- Unlock nilai hanya Admin.
+
 Aturan tambahan yang **tidak** bisa diwakili matrix:
 - Guru hanya boleh membuat jurnal untuk `schedule.teacher_id === user.id`.
 - Guru hanya boleh mengedit jurnal miliknya (Admin boleh semua).
 - Guru hanya melihat rekap kelas/mapel yang diajar.
 - Hanya Admin commit/cancel promosi.
 - Waka melihat audit read-only.
+- Guru hanya mengelola asesmen/nilai untuk `class + subject + semester` yang ada di `schedules` miliknya; wali kelas dapat membaca nilai kelasnya via `classes.homeroom_teacher_id`.
+- Perubahan asesmen/nilai ditolak jika `final_grades` untuk scope sudah `FINAL`/`LOCKED`.
+- Finalisasi diblokir sampai semua komponen berbobot lengkap.
+- Unduhan nilai akhir memakai `read:nilai_own` + `assertScopeReadable` (guru pengampu, wali kelas, Admin, Waka) dan hanya menerima snapshot `FINAL`/`LOCKED`; route mengembalikan `409` jika belum difinalisasi.
+- Kategori asesmen wajib bermode; asesmen hanya boleh memakai kategori dengan mode yang sama. Filter UI bukan pengganti validasi server.
 
 Implementasikan aturan ini di data-access, bukan hanya menyembunyikan tombol.
 
@@ -416,6 +447,11 @@ Aksi minimal yang dicatat:
 - `calendar_event.create`, `calendar_event.update`, `calendar_event.delete`
 - `promotion.commit`, `promotion.cancel`
 - `academic_year.activate`
+- `assessment_category.create`, `assessment_category.update`, `assessment_category.delete`
+- `grading_scheme.upsert`
+- `assessment.create`, `assessment.update`, `assessment.delete`
+- `grade_entries.save`
+- `nilai.finalize`, `nilai.lock`, `nilai.unlock`
 
 Audit ditulis dalam transaksi yang sama dengan mutasi agar konsisten.
 
@@ -424,6 +460,8 @@ Audit ditulis dalam transaksi yang sama dengan mutasi agar konsisten.
 ## 11. UI System
 
 - `components/ui/*` adalah primitives lokal. Tidak memakai Radix pada v1.
+- Logo memakai `LogoMark`/`Logo` dari `components/domain/logo.tsx` (SVG inline, gradien indigo brand). Jangan mengganti dengan ikon Lucide.
+- Aset merek bersumber dari SVG di `public/brand/`; PNG/ICO di `app/` dan `public/icons/` adalah turunan. Regenerasi aset dilakukan di luar build (mis. dengan `sharp`) agar tidak menambah dependency runtime.
 - Gunakan `cn()` dari `lib/utils.ts` untuk merge class.
 - Warna status dipusatkan di `components/ui/badge.tsx` dan helper `lib/status.ts`.
 - Semua form memakai `Field`/`Input`/`Select` yang sudah menyediakan label, error, dan `aria-describedby`.

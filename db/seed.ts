@@ -1,14 +1,16 @@
 import "@/scripts/load-env";
 
 import bcrypt from "bcryptjs";
-import { and, eq } from "drizzle-orm";
+import { and, eq, isNull } from "drizzle-orm";
 
 import {
   academicYears,
+  assessmentCategories,
   attendanceRecords,
   classes,
   classSubjects,
   departments,
+  gradingSchemes,
   journals,
   schedules,
   semesterDays,
@@ -74,6 +76,20 @@ const STUDENT_SEEDS: { name: string; gender: "L" | "P" }[] = [
   { name: "Dina Ayu", gender: "P" },
 ];
 
+const ASSESSMENT_CATEGORY_SEEDS = [
+  { name: "Tugas", defaultMode: "FORMATIF" as const, sortOrder: 1 },
+  { name: "Kuis", defaultMode: "FORMATIF" as const, sortOrder: 2 },
+  { name: "Praktik", defaultMode: "FORMATIF" as const, sortOrder: 3 },
+  { name: "Praktik", defaultMode: "SUMATIF" as const, sortOrder: 4 },
+  { name: "Proyek", defaultMode: "FORMATIF" as const, sortOrder: 5 },
+  { name: "Proyek", defaultMode: "SUMATIF" as const, sortOrder: 6 },
+  { name: "Ulangan Harian", defaultMode: "SUMATIF" as const, sortOrder: 7 },
+  { name: "ASTS", defaultMode: "SUMATIF" as const, sortOrder: 8 },
+  { name: "ASAT", defaultMode: "SUMATIF" as const, sortOrder: 9 },
+  { name: "Lainnya", defaultMode: "FORMATIF" as const, sortOrder: 10 },
+  { name: "Lainnya", defaultMode: "SUMATIF" as const, sortOrder: 11 },
+];
+
 async function main() {
   const passwordHash = await bcrypt.hash(DEFAULT_PASSWORD, 10);
   const db = getDbPool();
@@ -81,8 +97,92 @@ async function main() {
   await db.transaction(async (tx) => {
     const existing = await tx.select({ id: users.id }).from(users).limit(1);
     if (existing.length > 0) {
+      const [activeSemester] = await tx
+        .select({ id: semesters.id })
+        .from(semesters)
+        .innerJoin(academicYears, eq(semesters.academicYearId, academicYears.id))
+        .where(
+          and(
+            eq(semesters.isActive, true),
+            eq(academicYears.isActive, true),
+            isNull(semesters.deletedAt),
+            isNull(academicYears.deletedAt),
+          ),
+        )
+        .limit(1);
+
+      if (activeSemester) {
+        const [admin] = await tx
+          .select({ id: users.id })
+          .from(users)
+          .innerJoin(userRoles, eq(userRoles.userId, users.id))
+          .where(
+            and(
+              eq(userRoles.role, "ADMIN"),
+              isNull(users.deletedAt),
+              eq(users.isActive, true),
+            ),
+          )
+          .limit(1);
+
+        if (admin) {
+          const existingCategories = await tx
+            .select({
+              name: assessmentCategories.name,
+              defaultMode: assessmentCategories.defaultMode,
+            })
+            .from(assessmentCategories)
+            .where(isNull(assessmentCategories.deletedAt));
+          const categoryKeys = new Set(
+            existingCategories.map(
+              (row) => `${row.name}|${row.defaultMode}`,
+            ),
+          );
+          const missingCategories = ASSESSMENT_CATEGORY_SEEDS.filter(
+            (row) => !categoryKeys.has(`${row.name}|${row.defaultMode}`),
+          );
+          if (missingCategories.length > 0) {
+            await tx.insert(assessmentCategories).values(missingCategories);
+          }
+
+          const subjectRows = await tx
+            .select({ id: subjects.id })
+            .from(subjects)
+            .where(
+              and(isNull(subjects.deletedAt), eq(subjects.isActive, true)),
+            );
+          const existingSchemes = await tx
+            .select({ subjectId: gradingSchemes.subjectId })
+            .from(gradingSchemes)
+            .where(
+              and(
+                eq(gradingSchemes.semesterId, activeSemester.id),
+                isNull(gradingSchemes.deletedAt),
+              ),
+            );
+          const schemeSubjects = new Set(
+            existingSchemes.map((row) => row.subjectId),
+          );
+          const missingSchemes = subjectRows
+            .filter((row) => !schemeSubjects.has(row.id))
+            .map((row) => ({
+              semesterId: activeSemester.id,
+              subjectId: row.id,
+              attendanceWeight: "10",
+              formativeWeight: "40",
+              summativeWeight: "50",
+              attendancePolicy: "ALPA_ONLY" as const,
+              rounding: 0,
+              createdBy: admin.id,
+            }));
+          if (missingSchemes.length > 0) {
+            await tx.insert(gradingSchemes).values(missingSchemes);
+          }
+        }
+      }
+
       console.log(
-        "Seed dilewati: database sudah memiliki data pengguna. Gunakan database kosong untuk menerapkan seed ini.",
+        "Seed pengguna dilewati: database sudah memiliki pengguna. Kategori asesmen dan skema nilai default dipastikan tersedia.",
       );
       return;
     }
@@ -135,6 +235,21 @@ async function main() {
         passwordHash,
       })
       .returning();
+
+    await tx.insert(assessmentCategories).values(ASSESSMENT_CATEGORY_SEEDS);
+
+    await tx.insert(gradingSchemes).values(
+      subjectRows.map((subject) => ({
+        semesterId: semester.id,
+        subjectId: subject.id,
+        attendanceWeight: "10",
+        formativeWeight: "40",
+        summativeWeight: "50",
+        attendancePolicy: "ALPA_ONLY" as const,
+        rounding: 0,
+        createdBy: admin.id,
+      })),
+    );
 
     const [waka] = await tx
       .insert(users)

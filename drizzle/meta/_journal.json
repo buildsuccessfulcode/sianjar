@@ -22,6 +22,27 @@
       "when": 1795780247017,
       "tag": "0002_crazy_may_parker",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1795796101399,
+      "tag": "0003_grading_assessment",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1795797672877,
+      "tag": "0004_real_luminals",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1795797851932,
+      "tag": "0005_category_modes_backfill",
+      "breakpoints": true
     }
   ]
 }

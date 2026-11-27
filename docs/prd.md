@@ -2,10 +2,10 @@
 
 | Field | Value |
 |---|---|
-| Versi | 1.2 |
+| Versi | 1.4 |
 | Status | Aktif — menjadi acuan implementasi |
-| Tanggal | 2026-10-26 |
-| Nama produk | SiJAR — Sistem Informasi Jurnal Mengajar, Jadwal, dan Absensi |
+| Tanggal | 2026-11-28 |
+| Nama produk | SiJAR — Sistem Informasi Akademik Sekolah |
 | Target pengguna | Satu sekolah (single-tenant), 1.500 siswa / 80 guru / 60 kelas |
 | Tech stack | Next.js 16 (App Router), React 19, Tailwind CSS 4, Auth.js v5, Drizzle ORM, Neon PostgreSQL |
 
@@ -13,7 +13,9 @@
 
 ## 1. Ringkasan Eksekutif
 
-SiJAR menggantikan pencatatan jurnal mengajar, jadwal guru, dan absensi siswa yang masih manual. Nilai utamanya adalah **single input, multi output**: guru mengisi satu jurnal per pertemuan, dan sistem otomatis menyimpan riwayat mengajar, mencatat siswa tidak hadir, serta menyajikan data monitoring untuk Waka Kurikulum dan Admin.
+SiJAR adalah sistem informasi akademik sekolah yang menyatukan jurnal mengajar, jadwal, absensi siswa, penilaian, kurikulum dan generator jadwal, kalender akademik, serta kenaikan kelas. Nilai utamanya adalah **single input, multi output**: guru mengisi satu jurnal per pertemuan, dan sistem otomatis menyimpan riwayat mengajar, mencatat siswa tidak hadir, serta menyajikan data monitoring untuk Waka Kurikulum dan Admin. Modul penilaian melengkapi data tersebut menjadi nilai akhir yang siap dijadikan dasar rapor.
+
+Versi 1.3 menambahkan modul penilaian siswa: asesmen formatif dan sumatif, skema bobot per semester + mapel, perhitungan nilai akhir dari absensi/formatif/sumatif, finalisasi snapshot, serta lock/unlock dengan audit. Versi 1.4 memperluas branding produk menjadi **SiJAR — Sistem Informasi Akademik Sekolah** agar mencakup seluruh modul yang telah tersedia.
 
 Aplikasi dirancang untuk berjalan di stack gratis pada tahap pilot: Vercel Hobby + Neon Free. Jalur upgrade ke paket berbayar didokumentasikan, tetapi bukan bagian dari v1.
 
@@ -53,7 +55,8 @@ Aplikasi dirancang untuk berjalan di stack gratis pada tahap pilot: Vercel Hobby
 
 - Aplikasi mobile native (Android/iOS). Cukup responsive/PWA-ready.
 - Notifikasi WhatsApp/SMS otomatis ke orang tua.
-- Modul keuangan, PPDB, inventaris, raport, e-learning.
+- Modul keuangan, PPDB, inventaris, e-learning.
+- P5, PKL, UKK, ranking, akses nilai untuk siswa/orang tua, dan integrasi nilai ke promosi (fase lanjutan).
 - Multi-sekolah (multi-tenant).
 - Integrasi Dapodik.
 - Import CSV guru (P1; import Excel siswa sudah tersedia).
@@ -219,6 +222,27 @@ Aplikasi dirancang untuk berjalan di stack gratis pada tahap pilot: Vercel Hobby
 - Menampilkan waktu, aktor, action, entity, dan payload ringkas.
 - Waka hanya read-only.
 
+### US-10 Penilaian Siswa
+
+**Sebagai** Guru, **saya ingin** mencatat asesmen formatif dan sumatif serta mengisi nilai siswa **agar** nilai rapor dapat dihitung otomatis dari komponen absensi, formatif, dan sumatif.
+
+- Asesmen memilih mode `FORMATIF` atau `SUMATIF`, lalu kategori yang sesuai mode tersebut (Tugas, Kuis, Ulangan Harian, ASTS, ASAT, dll), judul, tanggal, nilai maksimum, dan bobot internal opsional.
+- Kategori asesmen wajib memiliki mode `FORMATIF` atau `SUMATIF`; nama sama boleh dipakai sekali per mode. Dropdown kategori difilter sesuai mode asesmen dan server menolak kombinasi yang tidak cocok.
+- Nilai siswa disimpan per asesmen; asesmen terikat ke semester + kelas + mapel, sehingga tahun ajaran diturunkan dari semester.
+- Guru hanya dapat mengelola kelas-mapel yang ada di jadwalnya. Admin dapat mengelola semua; Waka dapat membaca semua dan memfinalisasi.
+- Skema bobot diatur per semester + mapel: absensi, formatif, sumatif; total 100%. Kebijakan absensi `ALPA_ONLY` (default) atau `ALL_ABSENCES`.
+- Formatif dan sumatif sama-sama masuk nilai akhir. Nilai asesmen dinormalisasi ke 0–100 berdasarkan `max_score`.
+- Finalisasi diblokir jika ada komponen berbobot atau siswa yang belum lengkap.
+- Finalisasi menyimpan snapshot `final_grades`; lock mencegah perubahan; unlock hanya Admin dengan alasan dan audit.
+- Setelah nilai difinalisasi, guru pengampu dan wali kelas dapat mengunduh daftar nilai akhir per kelas-mapel dalam format `.xlsx`. Unduhan hanya tersedia untuk status `FINAL`/`LOCKED` dan memakai snapshot `final_grades`.
+
+**Sebagai** Waka Kurikulum, **saya ingin** mengatur skema penilaian dan memfinalisasi nilai **agar** kebijakan penilaian sekolah konsisten dan rapor tidak berubah diam-diam.
+
+- Kategori asesmen dan skema bobot dapat dikelola.
+- Waka dapat melihat semua kelas-mapel dan memfinalisasi/mengunci.
+- Perubahan skema setelah finalisasi tidak mengubah snapshot final tanpa unlock.
+- Guru, wali kelas, Waka, dan Admin dapat mengunduh nilai akhir yang sudah final sebagai dasar penulisan rapor.
+
 ---
 
 ## 7. Functional Requirements
@@ -327,6 +351,17 @@ Prioritas: **P0** wajib v1, **P1** nice-to-have, **P2** roadmap.
 - Dashboard dan monitoring jurnal menampilkan state libur bila `affects_journal = true`; coverage tidak dihitung.
 - Jurnal existing pada hari libur tetap tersimpan dan dihitung pada rekap absensi.
 
+### FR-12 Penilaian Siswa — P0 (diimplementasikan)
+
+- `assessment_categories` untuk kategori asesmen yang dapat dikelola (Tugas, Kuis, Ulangan Harian, ASTS, ASAT, dll). Setiap kategori wajib bermode `FORMATIF`/`SUMATIF`; unique `(nama, mode)`. Mode kategori tidak boleh diubah jika sudah dipakai asesmen.
+- `grading_schemes` per semester + mapel: bobot absensi, formatif, sumatif (total 100%), kebijakan absensi, KKTP, pembulatan.
+- `assessments` dengan mode `FORMATIF`/`SUMATIF`, kategori yang sesuai mode, judul, tanggal, nilai maksimum, bobot internal opsional.
+- `grade_entries` per siswa per asesmen; validasi 0..`max_score`.
+- Nilai formatif/sumatif = rata-rata berbobot asesmen; nilai asesmen dinormalisasi ke 0–100.
+- Nilai absensi dari jurnal + absensi: `ALPA_ONLY` (default) hanya mengurangi alpa; `ALL_ABSENCES` mengurangi semua status tidak hadir.
+- Finalisasi diblokir jika komponen berbobot belum lengkap; snapshot `final_grades` + `weights_snapshot`.
+- Finalisasi/lock/unlock memakai transaksi dan audit; unlock hanya Admin.
+
 ### 7.1 Permission Matrix
 
 | Permission | ADMIN | WAKA_KURIKULUM | GURU |
@@ -345,8 +380,15 @@ Prioritas: **P0** wajib v1, **P1** nice-to-have, **P2** roadmap.
 | `execute:promotion` | ✅ | ❌ | ❌ |
 | `cancel:promotion_batch` | ✅ | ❌ | ❌ |
 | `read:audit_log` | ✅ | ✅ (read-only) | ❌ |
+| `read:nilai_own` | ✅ | ✅ | ✅ |
+| `manage:nilai_own` | ✅ | ✅ (jika mengajar) | ✅ (kelas/mapel sendiri) |
+| `read:nilai_all` | ✅ | ✅ | ❌ |
+| `manage:assessment_categories` | ✅ | ✅ | ❌ |
+| `manage:grading_scheme` | ✅ | ✅ | ❌ |
+| `finalize:nilai` | ✅ | ✅ | ❌ |
+| `read:rapor` | ✅ | ✅ | ✅ (kelas/mapel sendiri) |
 
-**Aturan tambahan:** selain permission, server action wajib memeriksa kepemilikan resource (misalnya `journal.teacher_id === user.id`) untuk aksi “own”.
+**Aturan tambahan:** selain permission, server action wajib memeriksa kepemilikan resource (misalnya `journal.teacher_id === user.id`) untuk aksi “own”. Unduhan nilai akhir memakai `read:nilai_own` + pemeriksaan akses scope (guru pengampu, wali kelas, Admin, Waka) dan hanya mengizinkan snapshot `FINAL`/`LOCKED`.
 
 ---
 
@@ -388,6 +430,7 @@ Prioritas: **P0** wajib v1, **P1** nice-to-have, **P2** roadmap.
 | **M1b Kurikulum & generator** | JP mapel per kelas, pembagian guru, readiness, engine, draft/commit | Selesai |
 | **M1c Kalender akademik** | Event libur/ujian berbasis rentang, state libur monitoring | Selesai |
 | **M2 Jurnal + Absensi** | Alur guru, transaksi atomik, monitoring, riwayat | Selesai |
+| **M2a Penilaian** | Kategori, skema bobot, asesmen formatif/sumatif, grid nilai, finalisasi snapshot, lock/unlock | Selesai |
 | **M3 Naik Kelas** | Mapping, pratinjau, commit, cancel, audit | Selesai (override per siswa P1) |
 | **M4 Rekap + Laporan** | Rekap absensi, coverage jurnal, export Excel analitik | Selesai |
 | **M5 Pilot** | UAT, perbaikan, dokumentasi | Belum |
@@ -400,6 +443,9 @@ Prioritas: **P0** wajib v1, **P1** nice-to-have, **P2** roadmap.
 |---|---|---|
 | Guru lupa mengisi jurnal | Data tidak lengkap | Dashboard “belum diisi” + monitoring Waka |
 | Salah eksekusi naik kelas | Data siswa rusak | Pratinjau, commit atomik, cancel batch, audit |
+| Nilai berubah setelah rapor final | Rapor historis tidak konsisten | Snapshot `final_grades`, lock, unlock Admin + audit |
+| Bobot/komponen nilai belum lengkap | Finalisasi salah | Blokir finalisasi, tampilkan komponen kosong per siswa |
+| Guru mengubah nilai siswa lain | Kebocoran/kecurangan | Ownership check via `schedules`, permission, audit |
 | Kuota Neon habis | Aplikasi down | Query efisien, index, pantau usage |
 | Vercel Hobby komersial | Pelanggaran ToS | Dokumentasikan upgrade |
 | Perubahan jadwal setelah jurnal | Data tidak konsisten | Snapshot `journals.teacher_id`, larang hapus slot ber-jurnal |
@@ -414,6 +460,8 @@ Prioritas: **P0** wajib v1, **P1** nice-to-have, **P2** roadmap.
 3. Wali kelas eksplisit? **Tidak; gunakan `classes.homeroom_teacher_id`.**
 4. Retensi data lulusan? **Belum diputuskan; data tidak dihapus pada v1.**
 5. Jurnal untuk KBM di luar jadwal? **Tidak ada di v1.**
+6. Predikat/deskripsi rapor dan integrasi nilai ke promosi? **Fase lanjutan; fase 1 menyimpan snapshot nilai akhir.**
+7. Akses nilai untuk siswa/orang tua? **Fase lanjutan; fase 1 hanya Admin, Waka, dan Guru.**
 
 ---
 
@@ -431,5 +479,10 @@ Prioritas: **P0** wajib v1, **P1** nice-to-have, **P2** roadmap.
 - **Batch promosi** — satu eksekusi naik kelas untuk transisi tahun ajaran.
 - **Coverage jurnal** — persentase slot yang sudah diisi jurnal pada periode tertentu.
 - **Snapshot guru** — `journals.teacher_id` disalin saat jurnal dibuat agar histori tidak berubah.
+- **Asesmen formatif** — penilaian untuk umpan balik pembelajaran (Tugas, Kuis, Praktik, Proyek).
+- **Asesmen sumatif** — penilaian untuk laporan capaian (Ulangan Harian, ASTS, ASAT).
+- **Skema penilaian** — bobot absensi, formatif, dan sumatif per semester + mapel; total 100%.
+- **Nilai akhir** — hasil berbobot komponen absensi, formatif, dan sumatif yang disimpan sebagai snapshot di `final_grades`.
+- **Nilai absensi** — persentase kehadiran dari jurnal; `ALPA_ONLY` hanya mengurangi alpa, `ALL_ABSENCES` mengurangi semua ketidakhadiran.
 
 
