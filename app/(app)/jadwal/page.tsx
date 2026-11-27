@@ -8,6 +8,7 @@ import {
   Pencil,
   Plus,
   Settings2,
+  Sparkles,
 } from "lucide-react";
 
 import { CalendarScope } from "@/components/domain/calendar-scope";
@@ -48,6 +49,7 @@ import {
   listTeacherOptions,
 } from "@/data-access/master";
 import { listSchedules, listSchedulesPaged } from "@/data-access/schedules";
+import { listSemesterDays } from "@/data-access/semester-days";
 import { listTimeSlots } from "@/data-access/time-slots";
 import { DAY_NAMES } from "@/db/schema/enums";
 import { requirePagePermission } from "@/lib/dal";
@@ -274,9 +276,19 @@ export default async function SchedulePage({
       })
     : null;
 
-  const timeSlots = selectedSemester
-    ? await listTimeSlots(selectedSemester.id)
-    : [];
+  const [timeSlots, semesterDays] = selectedSemester
+    ? await Promise.all([
+        listTimeSlots(selectedSemester.id),
+        listSemesterDays(selectedSemester.id),
+      ])
+    : [[], []];
+  const activeDayNumbers = semesterDays
+    .filter((day) => day.isActive)
+    .map((day) => day.dayOfWeek);
+  const calendarDays = activeDayNumbers.map((dayOfWeek) => ({
+    dayOfWeek,
+    slots: timeSlots.filter((slot) => slot.dayOfWeek === dayOfWeek),
+  }));
 
   const copySources = selectedSemester
     ? semesters
@@ -418,6 +430,17 @@ export default async function SchedulePage({
                 <Settings2 className="h-4 w-4" />
                 Atur Jam & Istirahat
               </Link>
+              <Link
+                href={
+                  selectedSemester
+                    ? `/jadwal/generate?semesterId=${selectedSemester.id}`
+                    : "/jadwal/generate"
+                }
+                className={buttonVariants({ variant: "secondary" })}
+              >
+                <Sparkles className="h-4 w-4" />
+                Generate Jadwal
+              </Link>
             </>
           ) : (
             <Badge variant="primary" className="h-9 px-3">
@@ -522,9 +545,12 @@ export default async function SchedulePage({
                     defaultValue={params.dayOfWeek ?? ""}
                   >
                     <option value="">Semua hari</option>
-                    {DAY_NAMES.map((day, index) => (
-                      <option key={day} value={index + 1}>
-                        {day}
+                    {(activeDayNumbers.length > 0
+                      ? activeDayNumbers
+                      : [1, 2, 3, 4, 5, 6, 7]
+                    ).map((dayOfWeek) => (
+                      <option key={dayOfWeek} value={dayOfWeek}>
+                        {DAY_NAMES[dayOfWeek - 1]}
                       </option>
                     ))}
                   </Select>
@@ -593,13 +619,16 @@ export default async function SchedulePage({
                     ? params.dayOfWeek
                     : "all"
                 }`}
-                slots={timeSlots.map((slot) => ({
-                  id: slot.id,
-                  label: slot.label,
-                  kind: slot.kind,
-                  periodNumber: slot.periodNumber,
-                  startTime: slot.startTime,
-                  endTime: slot.endTime,
+                days={calendarDays.map((day) => ({
+                  dayOfWeek: day.dayOfWeek,
+                  slots: day.slots.map((slot) => ({
+                    id: slot.id,
+                    label: slot.label,
+                    kind: slot.kind,
+                    periodNumber: slot.periodNumber,
+                    startTime: slot.startTime,
+                    endTime: slot.endTime,
+                  })),
                 }))}
                 schedules={calendarSchedules}
                 viewer={canManage ? "manager" : "teacher"}

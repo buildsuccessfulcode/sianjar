@@ -7,21 +7,25 @@ import {
   academicYears,
   attendanceRecords,
   classes,
+  classSubjects,
   departments,
   journals,
   schedules,
+  semesterDays,
   semesters,
   studentEnrollments,
   students,
   subjects,
   teacherProfiles,
   teacherSubjects,
+  teachingAssignments,
   timeSlots,
   userRoles,
   users,
 } from "@/db/schema";
 import {
   ACADEMIC_YEAR,
+  ACTIVE_DAYS,
   CLASSES,
   DEPARTMENTS,
   HOMEROOM_STAFF,
@@ -103,6 +107,14 @@ async function main() {
         isActive: true,
       })
       .returning();
+
+    await tx.insert(semesterDays).values(
+      Array.from({ length: 7 }, (_, index) => ({
+        semesterId: semester.id,
+        dayOfWeek: index + 1,
+        isActive: (ACTIVE_DAYS as readonly number[]).includes(index + 1),
+      })),
+    );
 
     const departmentRows = await tx
       .insert(departments)
@@ -202,13 +214,74 @@ async function main() {
     );
 
     await tx.insert(timeSlots).values(
-      TIME_SLOTS.map((slot) => ({
-        semesterId: semester.id,
-        label: slot.label,
-        kind: slot.kind,
-        periodNumber: slot.kind === "LESSON" ? slot.periodNumber : null,
-        startTime: slot.startTime,
-        endTime: slot.endTime,
+      (ACTIVE_DAYS as readonly number[]).flatMap((dayOfWeek) =>
+        TIME_SLOTS.map((slot) => ({
+          semesterId: semester.id,
+          dayOfWeek,
+          label: slot.label,
+          kind: slot.kind,
+          periodNumber: slot.kind === "LESSON" ? slot.periodNumber : null,
+          startTime: slot.startTime,
+          endTime: slot.endTime,
+        })),
+      ),
+    );
+
+    const classSubjectPeriods = new Map<
+      string,
+      { classId: string; subjectId: string; weeklyPeriods: number }
+    >();
+    const assignmentPeriods = new Map<
+      string,
+      {
+        classId: string;
+        subjectId: string;
+        teacherId: string;
+        weeklyPeriods: number;
+      }
+    >();
+    for (const item of SCHEDULES) {
+      const classId = classByKey.get(item.classKey)!.id;
+      const subjectId = subjectByCode.get(item.subjectCode)!.id;
+      const teacherId = teacherByKey.get(item.teacherKey)!.id;
+      const periods = item.periodEnd - item.periodStart + 1;
+
+      const classSubjectKey = `${classId}|${subjectId}`;
+      const classSubject = classSubjectPeriods.get(classSubjectKey);
+      if (classSubject) classSubject.weeklyPeriods += periods;
+      else
+        classSubjectPeriods.set(classSubjectKey, {
+          classId,
+          subjectId,
+          weeklyPeriods: periods,
+        });
+
+      const assignmentKey = `${classId}|${subjectId}|${teacherId}`;
+      const assignment = assignmentPeriods.get(assignmentKey);
+      if (assignment) assignment.weeklyPeriods += periods;
+      else
+        assignmentPeriods.set(assignmentKey, {
+          classId,
+          subjectId,
+          teacherId,
+          weeklyPeriods: periods,
+        });
+    }
+
+    const classSubjectRows = await tx
+      .insert(classSubjects)
+      .values([...classSubjectPeriods.values()])
+      .returning();
+    const classSubjectByKey = new Map(
+      classSubjectRows.map((row) => [`${row.classId}|${row.subjectId}`, row]),
+    );
+    await tx.insert(teachingAssignments).values(
+      [...assignmentPeriods.values()].map((row) => ({
+        classSubjectId: classSubjectByKey.get(
+          `${row.classId}|${row.subjectId}`,
+        )!.id,
+        teacherId: row.teacherId,
+        weeklyPeriods: row.weeklyPeriods,
       })),
     );
 

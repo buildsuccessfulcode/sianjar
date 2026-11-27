@@ -4,13 +4,15 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 
 import {
+  copyTimeSlotsFromDay,
   createDefaultTimeSlots,
   createTimeSlot,
   deleteTimeSlot,
   updateTimeSlot,
 } from "@/data-access/time-slots";
+import { updateSemesterDays } from "@/data-access/semester-days";
 import { assertPermission } from "@/lib/dal";
-import { errorMessage } from "@/lib/errors";
+import { errorMessage, ValidationError } from "@/lib/errors";
 import { resolveReturnTo } from "@/lib/redirect";
 import { timeSlotSchema } from "@/lib/validators/schedule";
 import type { ActionState } from "@/lib/validators/common";
@@ -27,9 +29,11 @@ function target(
   semesterId: string,
   error?: string,
   success?: string,
+  dayOfWeek?: number,
 ) {
   const url = new URL(resolveReturnTo(formData, PATH), "http://localhost");
   if (semesterId) url.searchParams.set("semesterId", semesterId);
+  if (dayOfWeek) url.searchParams.set("day", String(dayOfWeek));
   url.searchParams.delete("error");
   url.searchParams.delete("success");
   if (error) url.searchParams.set("error", error);
@@ -42,11 +46,13 @@ export async function saveTimeSlot(
   formData: FormData,
 ): Promise<ActionState> {
   const semesterId = String(formData.get("semesterId") ?? "");
+  const dayOfWeek = Number(formData.get("dayOfWeek") ?? 0);
   const id = String(formData.get("id") ?? "");
   try {
     const user = await assertPermission("manage:jadwal");
     const parsed = timeSlotSchema.safeParse({
       semesterId,
+      dayOfWeek: formData.get("dayOfWeek"),
       label: formData.get("label"),
       kind: formData.get("kind"),
       periodNumber: formData.get("periodNumber"),
@@ -73,29 +79,32 @@ export async function saveTimeSlot(
       semesterId,
       undefined,
       id ? "Jam berhasil diperbarui." : "Jam berhasil ditambahkan.",
+      dayOfWeek,
     ),
   );
 }
 
 export async function removeTimeSlot(formData: FormData) {
   const semesterId = String(formData.get("semesterId") ?? "");
+  const dayOfWeek = Number(formData.get("dayOfWeek") ?? 0);
   try {
     const user = await assertPermission("manage:jadwal");
     await deleteTimeSlot(String(formData.get("id")), user.id);
   } catch (error) {
-    redirect(target(formData, semesterId, errorMessage(error)));
+    redirect(target(formData, semesterId, errorMessage(error), undefined, dayOfWeek));
   }
   revalidate();
-  redirect(target(formData, semesterId, undefined, "Jam dihapus."));
+  redirect(target(formData, semesterId, undefined, "Jam dihapus.", dayOfWeek));
 }
 
 export async function seedDefaultTimeSlots(formData: FormData) {
   const semesterId = String(formData.get("semesterId") ?? "");
+  const dayOfWeek = Number(formData.get("dayOfWeek") ?? 0);
   try {
     const user = await assertPermission("manage:jadwal");
-    await createDefaultTimeSlots(semesterId, user.id);
+    await createDefaultTimeSlots(semesterId, dayOfWeek, user.id);
   } catch (error) {
-    redirect(target(formData, semesterId, errorMessage(error)));
+    redirect(target(formData, semesterId, errorMessage(error), undefined, dayOfWeek));
   }
   revalidate();
   redirect(
@@ -104,6 +113,52 @@ export async function seedDefaultTimeSlots(formData: FormData) {
       semesterId,
       undefined,
       "Contoh susunan jam berhasil dibuat.",
+      dayOfWeek,
     ),
   );
+}
+
+export async function copyTimeSlotsFromDayAction(
+  _state: ActionState,
+  formData: FormData,
+): Promise<ActionState> {
+  const semesterId = String(formData.get("semesterId") ?? "");
+  const dayOfWeek = Number(formData.get("dayOfWeek") ?? 0);
+  const sourceDay = Number(formData.get("sourceDay") ?? 0);
+  try {
+    const user = await assertPermission("manage:jadwal");
+    if (!sourceDay) throw new ValidationError("Pilih hari sumber.");
+    await copyTimeSlotsFromDay(semesterId, sourceDay, dayOfWeek, user.id);
+  } catch (error) {
+    return { status: "error", message: errorMessage(error) };
+  }
+  revalidate();
+  redirect(
+    target(
+      formData,
+      semesterId,
+      undefined,
+      "Susunan jam berhasil disalin.",
+      dayOfWeek,
+    ),
+  );
+}
+
+export async function saveSemesterDays(formData: FormData) {
+  const semesterId = String(formData.get("semesterId") ?? "");
+  const days = formData
+    .getAll("days")
+    .map((value) => Number(value))
+    .filter((value) => Number.isInteger(value));
+  try {
+    const user = await assertPermission("manage:jadwal");
+    if (days.length === 0) {
+      throw new ValidationError("Pilih minimal satu hari aktif.");
+    }
+    await updateSemesterDays(semesterId, days, user.id);
+  } catch (error) {
+    redirect(target(formData, semesterId, errorMessage(error)));
+  }
+  revalidate();
+  redirect(target(formData, semesterId, undefined, "Hari aktif diperbarui."));
 }

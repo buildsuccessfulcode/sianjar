@@ -38,10 +38,15 @@ users ──< user_roles
 users ─── teacher_profiles (1:1)
 
 academic_years ──< semesters ──< schedules
-semesters ──< time_slots
+semesters ──< semester_days
+semesters ──< time_slots (per hari)
+semesters ──< semester_calendar_events
+semesters ──< schedule_runs
 academic_years ──< classes
 departments ──< classes
 subjects ──< schedules
+classes ──< class_subjects >── subjects
+class_subjects ──< teaching_assignments >── users(teacher)
 users(teacher) ──< schedules
 users(teacher) ──< teacher_subjects >── subjects
 
@@ -69,6 +74,8 @@ audit_logs >── users(actor)
 | `enrollment_status` | `ACTIVE`, `COMPLETED`, `GRADUATED`, `TRANSFERRED`, `DROPPED_OUT` |
 | `promotion_action` | `PROMOTE`, `RETAIN`, `GRADUATE`, `TRANSFERRED`, `DROPPED_OUT` |
 | `promotion_batch_status` | `DRAFT`, `COMMITTED`, `CANCELLED` |
+| `schedule_run_status` | `DRAFT`, `COMMITTED`, `CANCELLED` |
+| `calendar_event_kind` | `HOLIDAY`, `EXAM`, `EVENT`, `OTHER` |
 
 > `HADIR` bukan nilai enum karena kehadiran tidak disimpan. UI menampilkan `HADIR` untuk siswa tanpa baris absensi.
 
@@ -325,12 +332,13 @@ Index: `(journal_id)`, `(student_id)`.
 
 Index: `(created_at)`, `(entity_type, entity_id)`.
 
-### 4.18 `time_slots` — susunan jam semester
+### 4.18 `time_slots` — susunan jam per hari
 
 | Kolom | Tipe | Constraint |
 |---|---|---|
 | `id` | uuid | PK |
 | `semester_id` | uuid | FK `semesters(id)` |
+| `day_of_week` | smallint | NOT NULL, CHECK 1–7 |
 | `label` | varchar(64) | NOT NULL — mis. `Jam 1`, `Istirahat`, `Sholat Dzuhur` |
 | `kind` | enum `time_slot_kind` | NOT NULL DEFAULT `LESSON` |
 | `period_number` | smallint | NULL; wajib 1–20 untuk `LESSON`, NULL untuk `BREAK`/`PRAYER` |
@@ -340,15 +348,87 @@ Index: `(created_at)`, `(entity_type, entity_id)`.
 
 Constraint:
 - CHECK `end_time > start_time`.
+- CHECK `day_of_week BETWEEN 1 AND 7`.
 - CHECK `(kind = 'LESSON' AND period_number BETWEEN 1 AND 20) OR (kind <> 'LESSON' AND period_number IS NULL)`.
-- UNIQUE parsial `(semester_id, period_number) WHERE period_number IS NOT NULL`.
-- Index `(semester_id, start_time)`.
+- UNIQUE parsial `(semester_id, day_of_week, period_number) WHERE period_number IS NOT NULL`.
+- Index `(semester_id, day_of_week, start_time)`.
 
 Aturan aplikasi:
-- Satu semester memiliki satu susunan jam yang dipakai untuk semua hari (variasi per hari P1).
-- Rentang waktu antar entri tidak boleh overlap; divalidasi server.
-- `schedules.period_start`/`period_end` merujuk `period_number` untuk menghitung jam tampilan pada kalender.
+- Susunan jam disimpan per hari; setiap hari aktif dapat memiliki jam, istirahat, dan sholat sendiri.
+- Rentang waktu antar entri tidak boleh overlap pada hari yang sama; divalidasi server.
+- `schedules.period_start`/`period_end` merujuk `period_number` pada `day_of_week` jadwal tersebut.
 - Istirahat dan sholat tidak membuat baris `schedules`; hanya ditampilkan dari `time_slots`.
+- Nomor jam yang sudah dipakai jadwal aktif pada hari tersebut tidak dapat dihapus.
+
+### 4.19 `semester_days` — hari aktif per semester
+
+| Kolom | Tipe | Constraint |
+|---|---|---|
+| `semester_id` | uuid | FK `semesters(id)` ON DELETE CASCADE |
+| `day_of_week` | smallint | CHECK 1–7 |
+| `is_active` | boolean | NOT NULL DEFAULT true |
+| `created_at`, `updated_at` | timestamptz | NOT NULL DEFAULT now() |
+
+PK `(semester_id, day_of_week)`. Setiap semester memiliki 7 baris; default aktif Senin–Jumat. Menonaktifkan hari yang sudah memiliki jadwal ditolak server.
+
+### 4.20 `class_subjects` — JP mapel per kelas
+
+| Kolom | Tipe | Constraint |
+|---|---|---|
+| `id` | uuid | PK |
+| `class_id` | uuid | FK `classes(id)` RESTRICT |
+| `subject_id` | uuid | FK `subjects(id)` RESTRICT |
+| `weekly_periods` | smallint | NOT NULL, CHECK 1–40 |
+| `is_active` | boolean | NOT NULL DEFAULT true |
+| `created_at`, `updated_at` | timestamptz | NOT NULL DEFAULT now() |
+
+UNIQUE `(class_id, subject_id)`; index `(subject_id)`. Berlaku per kelas pada tahun ajaran dan dipakai kedua semester.
+
+### 4.21 `teaching_assignments` — pembagian JP ke guru
+
+| Kolom | Tipe | Constraint |
+|---|---|---|
+| `id` | uuid | PK |
+| `class_subject_id` | uuid | FK `class_subjects(id)` ON DELETE CASCADE |
+| `teacher_id` | uuid | FK `users(id)` RESTRICT |
+| `weekly_periods` | smallint | NOT NULL, CHECK 1–40 |
+| `created_at`, `updated_at` | timestamptz | NOT NULL DEFAULT now() |
+
+UNIQUE `(class_subject_id, teacher_id)`; index `(teacher_id)`.
+Invariant aplikasi: `SUM(teaching_assignments.weekly_periods) = class_subjects.weekly_periods`; guru wajib terpetakan di `teacher_subjects`.
+
+### 4.22 `schedule_runs` — draft generator
+
+| Kolom | Tipe | Constraint |
+|---|---|---|
+| `id` | uuid | PK |
+| `semester_id` | uuid | FK `semesters(id)` |
+| `status` | enum `schedule_run_status` | NOT NULL DEFAULT `DRAFT` |
+| `created_by` | uuid | FK `users(id)` |
+| `payload` | jsonb | baris draft + slot gagal + opsi |
+| `summary` | jsonb | statistik |
+| `committed_at`, `cancelled_at` | timestamptz | NULL |
+| `created_at`, `updated_at` | timestamptz | NOT NULL DEFAULT now() |
+
+Index `(semester_id, status)`, `(created_at)`. Draft tidak mengubah `schedules` sampai commit. Commit memvalidasi ulang hari aktif, periode, konflik guru/kelas, dan mapping guru–mapel.
+
+### 4.23 `semester_calendar_events` — kalender libur/kegiatan
+
+| Kolom | Tipe | Constraint |
+|---|---|---|
+| `id` | uuid | PK |
+| `semester_id` | uuid | FK `semesters(id)` ON DELETE CASCADE |
+| `start_date` | date | NOT NULL |
+| `end_date` | date | NOT NULL |
+| `name` | varchar(120) | NOT NULL |
+| `kind` | enum `calendar_event_kind` | NOT NULL DEFAULT `HOLIDAY` |
+| `affects_journal` | boolean | NOT NULL DEFAULT true |
+| `note` | text | NULL |
+| `created_by` | uuid | FK `users(id)` |
+| `created_at`, `updated_at` | timestamptz | NOT NULL DEFAULT now() |
+
+CHECK `end_date >= start_date`. Index `(semester_id, start_date, end_date)`.
+Rentang wajib berada di dalam semester dan tidak boleh overlap dengan event lain pada semester yang sama. `affects_journal = true` mengecualikan monitoring/coverage pada tanggal tersebut; jurnal existing tidak dihapus dan tetap dihitung di rekap absensi.
 
 ---
 
@@ -370,6 +450,13 @@ CREATE UNIQUE INDEX enrollments_student_year_unique ON student_enrollments(stude
 
 CREATE UNIQUE INDEX academic_years_single_active ON academic_years(is_active) WHERE is_active = true;
 CREATE UNIQUE INDEX semesters_single_active ON semesters(is_active) WHERE is_active = true;
+
+CREATE INDEX idx_time_slots_semester_day ON time_slots(semester_id, day_of_week, start_time);
+CREATE UNIQUE INDEX uq_time_slot_semester_day_period ON time_slots(semester_id, day_of_week, period_number) WHERE period_number IS NOT NULL;
+CREATE UNIQUE INDEX uq_class_subject ON class_subjects(class_id, subject_id);
+CREATE INDEX idx_teaching_assignments_teacher ON teaching_assignments(teacher_id);
+CREATE INDEX idx_schedule_runs_semester_status ON schedule_runs(semester_id, status);
+CREATE INDEX idx_calendar_events_semester_range ON semester_calendar_events(semester_id, start_date, end_date);
 ```
 
 ---
@@ -497,8 +584,13 @@ ORDER BY s.name;
 - [x] Tidak ada hard delete master data yang punya riwayat.
 - [x] Overlap jadwal divalidasi server (guru & kelas).
 - [x] Enrollment `class.academic_year_id` = `enrollment.academic_year_id` (validasi server).
-- [x] Susunan jam tidak overlap dan nomor jam pelajaran unik per semester.
+- [x] Susunan jam tidak overlap dan nomor jam pelajaran unik per hari per semester.
 - [x] Istirahat/sholat tersimpan di `time_slots`, bukan sebagai jadwal mengajar.
+- [x] Hari aktif wajib memiliki minimal satu slot `LESSON` sebelum generator dijalankan.
+- [x] Menonaktifkan hari yang sudah memiliki jadwal ditolak server.
+- [x] Jumlah JP assignment = JP `class_subject`; guru assignment terpetakan di `teacher_subjects`.
+- [x] Draft `schedule_runs` tidak mengubah `schedules` sebelum commit.
+- [x] Rentang event kalender berada di dalam semester, tidak overlap, dan libur tidak menghapus jurnal.
 
 ---
 

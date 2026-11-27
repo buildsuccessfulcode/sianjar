@@ -41,6 +41,19 @@ export const promotionBatchStatusEnum = pgEnum("promotion_batch_status", [
   "CANCELLED",
 ]);
 
+export const scheduleRunStatusEnum = pgEnum("schedule_run_status", [
+  "DRAFT",
+  "COMMITTED",
+  "CANCELLED",
+]);
+
+export const calendarEventKindEnum = pgEnum("calendar_event_kind", [
+  "HOLIDAY",
+  "EXAM",
+  "EVENT",
+  "OTHER",
+]);
+
 export type Role = (typeof roleEnum.enumValues)[number];
 export type SemesterName = (typeof semesterNameEnum.enumValues)[number];
 export type TimeSlotKind = (typeof timeSlotKindEnum.enumValues)[number];
@@ -50,6 +63,10 @@ export type EnrollmentStatus = (typeof enrollmentStatusEnum.enumValues)[number];
 export type PromotionAction = (typeof promotionActionEnum.enumValues)[number];
 export type PromotionBatchStatus =
   (typeof promotionBatchStatusEnum.enumValues)[number];
+export type ScheduleRunStatus =
+  (typeof scheduleRunStatusEnum.enumValues)[number];
+export type CalendarEventKind =
+  (typeof calendarEventKindEnum.enumValues)[number];
 
 export const ATTENDANCE_STATUSES = attendanceStatusEnum.enumValues;
 export const ATTENDANCE_LABELS: Record<AttendanceStatus, string> = {
@@ -95,4 +112,17 @@ export const TIME_SLOT_KIND_LABELS: Record<TimeSlotKind, string> = {
   LESSON: "Jam pelajaran",
   BREAK: "Istirahat",
   PRAYER: "Sholat / ibadah",
+};
+
+export const SCHEDULE_RUN_STATUS_LABELS: Record<ScheduleRunStatus, string> = {
+  DRAFT: "Draft",
+  COMMITTED: "Diterapkan",
+  CANCELLED: "Dibatalkan",
+};
+
+export const CALENDAR_EVENT_KIND_LABELS: Record<CalendarEventKind, string> = {
+  HOLIDAY: "Hari libur",
+  EXAM: "Ujian",
+  EVENT: "Kegiatan",
+  OTHER: "Lainnya",
 };

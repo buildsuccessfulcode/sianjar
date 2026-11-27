@@ -16,6 +16,7 @@ export const timeSlotKindSchema = z.enum(["LESSON", "BREAK", "PRAYER"]);
 export const timeSlotSchema = z
   .object({
     semesterId: uuidSchema,
+    dayOfWeek: z.coerce.number().int().min(1).max(7),
     label: z.string().trim().min(1, "Nama jam wajib diisi").max(64),
     kind: timeSlotKindSchema,
     periodNumber: optionalPeriodNumber,

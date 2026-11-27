@@ -19,6 +19,7 @@ import {
   academicYears,
   classes,
   departments,
+  semesterDays,
   semesters,
   studentEnrollments,
   students,
@@ -245,8 +246,18 @@ export async function softDeleteAcademicYear(id: string) {
 
 export async function createSemester(input: SemesterInput) {
   try {
-    const [row] = await getDb().insert(semesters).values(input).returning();
-    return row;
+    const db = getDbPool();
+    return await db.transaction(async (tx) => {
+      const [row] = await tx.insert(semesters).values(input).returning();
+      await tx.insert(semesterDays).values(
+        Array.from({ length: 7 }, (_, index) => ({
+          semesterId: row.id,
+          dayOfWeek: index + 1,
+          isActive: index + 1 <= 5,
+        })),
+      );
+      return row;
+    });
   } catch (error) {
     if (isUniqueViolation(error)) {
       throw new ConflictError(

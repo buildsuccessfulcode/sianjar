@@ -24,6 +24,7 @@ import {
   departments,
   journals,
   schedules,
+  semesterDays,
   semesters,
   subjects,
   teacherSubjects,
@@ -213,8 +214,35 @@ export async function copyScheduleData(
     }
 
     const notes: string[] = [];
+    const sourceDays = await tx
+      .select({
+        dayOfWeek: semesterDays.dayOfWeek,
+        isActive: semesterDays.isActive,
+      })
+      .from(semesterDays)
+      .where(eq(semesterDays.semesterId, source.id))
+      .orderBy(asc(semesterDays.dayOfWeek));
+    let targetDays = await tx
+      .select({
+        dayOfWeek: semesterDays.dayOfWeek,
+        isActive: semesterDays.isActive,
+      })
+      .from(semesterDays)
+      .where(eq(semesterDays.semesterId, target.id))
+      .orderBy(asc(semesterDays.dayOfWeek));
+    if (targetDays.length === 0 && sourceDays.length > 0) {
+      await tx.insert(semesterDays).values(
+        sourceDays.map((day) => ({
+          semesterId: target.id,
+          dayOfWeek: day.dayOfWeek,
+          isActive: day.isActive,
+        })),
+      );
+      targetDays = sourceDays;
+    }
     const sourceSlots = await tx
       .select({
+        dayOfWeek: timeSlots.dayOfWeek,
         label: timeSlots.label,
         kind: timeSlots.kind,
         periodNumber: timeSlots.periodNumber,
@@ -223,9 +251,14 @@ export async function copyScheduleData(
       })
       .from(timeSlots)
       .where(eq(timeSlots.semesterId, source.id))
-      .orderBy(asc(timeSlots.startTime), asc(timeSlots.periodNumber));
+      .orderBy(
+        asc(timeSlots.dayOfWeek),
+        asc(timeSlots.startTime),
+        asc(timeSlots.periodNumber),
+      );
     let targetSlots = await tx
       .select({
+        dayOfWeek: timeSlots.dayOfWeek,
         label: timeSlots.label,
         kind: timeSlots.kind,
         periodNumber: timeSlots.periodNumber,
@@ -247,6 +280,7 @@ export async function copyScheduleData(
         await tx.insert(timeSlots).values(
           sourceSlots.map((slot) => ({
             semesterId: target.id,
+            dayOfWeek: slot.dayOfWeek,
             label: slot.label,
             kind: slot.kind,
             periodNumber: slot.periodNumber,
@@ -417,13 +451,16 @@ export async function copyScheduleData(
           );
         }
 
-        const lessonPeriods = new Set(
-          targetSlots
-            .filter((slot) => slot.kind === "LESSON")
-            .map((slot) => slot.periodNumber)
-            .filter((value): value is number => value !== null),
+        const lessonPeriodsByDay = new Map<number, Set<number>>();
+        for (const slot of targetSlots) {
+          if (slot.kind !== "LESSON" || slot.periodNumber === null) continue;
+          const set = lessonPeriodsByDay.get(slot.dayOfWeek) ?? new Set<number>();
+          set.add(slot.periodNumber);
+          lessonPeriodsByDay.set(slot.dayOfWeek, set);
+        }
+        const activeTargetDays = new Set(
+          targetDays.filter((day) => day.isActive).map((day) => day.dayOfWeek),
         );
-        const validatePeriods = lessonPeriods.size > 0;
 
         const teacherIds = [...new Set(sourceRows.map((row) => row.teacherId))];
         const subjectIds = [...new Set(sourceRows.map((row) => row.subjectId))];
@@ -516,14 +553,22 @@ export async function copyScheduleData(
             schedulesSkipped += 1;
             continue;
           }
+          if (!activeTargetDays.has(row.dayOfWeek)) {
+            schedulesSkipped += 1;
+            skippedReasons.add(
+              "Ada jadwal pada hari yang tidak aktif di semester tujuan.",
+            );
+            continue;
+          }
+          const dayPeriods = lessonPeriodsByDay.get(row.dayOfWeek);
           if (
-            validatePeriods &&
-            (!lessonPeriods.has(row.periodStart) ||
-              !lessonPeriods.has(row.periodEnd))
+            dayPeriods &&
+            (!dayPeriods.has(row.periodStart) ||
+              !dayPeriods.has(row.periodEnd))
           ) {
             schedulesSkipped += 1;
             skippedReasons.add(
-              "Ada jadwal dengan nomor jam yang tidak tersedia di susunan jam tujuan.",
+              "Ada jadwal dengan nomor jam yang tidak tersedia pada hari tersebut di semester tujuan.",
             );
             continue;
           }
@@ -708,29 +753,55 @@ async function validateScheduleReferences(input: ScheduleInput) {
     );
   }
 
+  const dayLabel = DAY_NAMES[input.dayOfWeek - 1];
+  const [semesterDay] = await getDb()
+    .select({ isActive: semesterDays.isActive })
+    .from(semesterDays)
+    .where(
+      and(
+        eq(semesterDays.semesterId, input.semesterId),
+        eq(semesterDays.dayOfWeek, input.dayOfWeek),
+      ),
+    )
+    .limit(1);
+  if (!semesterDay) {
+    throw new ValidationError(
+      `Hari ${dayLabel} belum diatur pada semester ini. Atur hari aktif di menu Jadwal → Atur Jam & Istirahat.`,
+    );
+  }
+  if (!semesterDay.isActive) {
+    throw new ValidationError(
+      `Hari ${dayLabel} tidak aktif pada semester ini. Aktifkan hari tersebut terlebih dahulu.`,
+    );
+  }
+
   const lessonPeriods = await getDb()
     .select({ periodNumber: timeSlots.periodNumber })
     .from(timeSlots)
     .where(
       and(
         eq(timeSlots.semesterId, input.semesterId),
+        eq(timeSlots.dayOfWeek, input.dayOfWeek),
         eq(timeSlots.kind, "LESSON"),
       ),
     );
-  if (lessonPeriods.length > 0) {
-    const available = new Set(
-      lessonPeriods
-        .map((row) => row.periodNumber)
-        .filter((value): value is number => value !== null),
+  if (lessonPeriods.length === 0) {
+    throw new ValidationError(
+      `Hari ${dayLabel} belum memiliki susunan jam pelajaran. Atur jam pada hari tersebut terlebih dahulu.`,
     );
-    const missing = [input.periodStart, input.periodEnd].filter(
-      (period) => !available.has(period),
+  }
+  const available = new Set(
+    lessonPeriods
+      .map((row) => row.periodNumber)
+      .filter((value): value is number => value !== null),
+  );
+  const missing = [input.periodStart, input.periodEnd].filter(
+    (period) => !available.has(period),
+  );
+  if (missing.length > 0) {
+    throw new ValidationError(
+      `Nomor jam ${missing.join(", ")} belum ada pada susunan jam hari ${dayLabel}. Atur di menu Jadwal → Atur Jam & Istirahat.`,
     );
-    if (missing.length > 0) {
-      throw new ValidationError(
-        `Nomor jam ${missing.join(", ")} belum ada di susunan jam. Atur di menu Jadwal → Atur Jam & Istirahat.`,
-      );
-    }
   }
 
   const conflicts = await getDb()

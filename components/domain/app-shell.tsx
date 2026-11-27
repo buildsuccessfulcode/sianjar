@@ -12,6 +12,7 @@ import {
   BookOpen,
   BookOpenCheck,
   CalendarDays,
+  CalendarOff,
   ChevronDown,
   ClipboardList,
   GraduationCap,
@@ -24,6 +25,7 @@ import {
   NotebookPen,
   School,
   Shuffle,
+  Sparkles,
   UserCog,
   Users,
   X,
@@ -88,6 +90,24 @@ const sections: NavSection[] = [
     title: "Kurikulum",
     collapsible: true,
     items: [
+      {
+        href: "/kurikulum",
+        label: "Kurikulum Kelas",
+        icon: <BookOpenCheck className="h-5 w-5" />,
+        show: (roles) => hasPermission(roles, "manage:kurikulum"),
+      },
+      {
+        href: "/jadwal/generate",
+        label: "Generate Jadwal",
+        icon: <Sparkles className="h-5 w-5" />,
+        show: (roles) => hasPermission(roles, "manage:jadwal"),
+      },
+      {
+        href: "/kalender-akademik",
+        label: "Kalender Akademik",
+        icon: <CalendarOff className="h-5 w-5" />,
+        show: (roles) => hasPermission(roles, "manage:kalender_akademik"),
+      },
       {
         href: "/guru-mapel",
         label: "Mapping Guru–Mapel",
@@ -160,11 +180,22 @@ const sections: NavSection[] = [
 
 const pageTitles: Record<string, string> = {
   "/jadwal/jam": "Susunan Jam",
+  "/jadwal/generate": "Generate Jadwal",
+  "/kurikulum": "Kurikulum Kelas",
+  "/kalender-akademik": "Kalender Akademik",
   "/akun/password": "Ubah Password",
 };
 
 function isActive(pathname: string, href: string) {
-  return pathname === href || pathname.startsWith(`${href}/`);
+  if (pathname === href) return true;
+  if (href === "/jadwal") {
+    return (
+      pathname.startsWith("/jadwal/") &&
+      !pathname.startsWith("/jadwal/jam") &&
+      !pathname.startsWith("/jadwal/generate")
+    );
+  }
+  return pathname.startsWith(`${href}/`);
 }
 
 function Brand({ collapsed = false }: { collapsed?: boolean }) {

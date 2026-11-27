@@ -19,6 +19,7 @@ Dokumen berikut adalah usulan yang **belum menjadi source of truth**. Setelah ke
 | Dokumen | Isi | Status |
 |---|---|---|
 | [rencana-penilaian-siswa.md](./rencana-penilaian-siswa.md) | Rencana modul nilai, pemetaan kurikulum, analisis kapasitas Neon Free, dan pertanyaan untuk pihak sekolah | DRAFT — bahan diskusi |
+| [rencana-generator-jadwal.md](./rencana-generator-jadwal.md) | Rencana generator jadwal, JP mapel per kelas, pembagian JP ke guru, hari aktif per semester, jam per hari, dan penanda hari libur | Diimplementasikan 2026-11-27; keputusan sudah dipindahkan ke dokumen source of truth |
 
 ## Aturan sinkronisasi
 

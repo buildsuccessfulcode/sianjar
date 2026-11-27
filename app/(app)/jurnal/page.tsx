@@ -36,8 +36,15 @@ import {
   listSubjects,
   listTeacherOptions,
 } from "@/data-access/master";
+import {
+  countJournalsInRange,
+  getCalendarEventForDate,
+} from "@/data-access/calendar";
 import { listJournalsPaged } from "@/data-access/journals";
 import { listDaySchedulesForMonitoring } from "@/data-access/schedules";
+import { markDateHoliday } from "@/app/(app)/kalender-akademik/actions";
+import { ConfirmSubmit } from "@/components/ui/confirm-submit";
+import { Alert } from "@/components/ui/alert";
 import { formatDateId, formatShortDateId, monthRange, todayInJakarta } from "@/lib/date";
 import { getCurrentUser } from "@/lib/dal";
 import {
@@ -111,6 +118,21 @@ export default async function JournalListPage({
     q,
   };
 
+  const canMarkHoliday = hasPermission(user.roles, "manage:kalender_akademik");
+  const holiday = selectedSemester
+    ? await getCalendarEventForDate(selectedSemester.id, filters.dateTo, {
+        affectsJournalOnly: true,
+      })
+    : null;
+  const holidayJournalCount =
+    canMarkHoliday && selectedSemester && !holiday
+      ? await countJournalsInRange(
+          selectedSemester.id,
+          filters.dateTo,
+          filters.dateTo,
+        )
+      : 0;
+
   const result = await listJournalsPaged({
     ...filters,
     sort,
@@ -167,7 +189,7 @@ export default async function JournalListPage({
         }
       />
 
-      {canReadAll && selectedSemester ? (
+      {canReadAll && selectedSemester && holiday ? (
         <section className="space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="flex items-center gap-2 text-sm font-semibold uppercase tracking-wide text-slate-500">
@@ -177,6 +199,60 @@ export default async function JournalListPage({
             <Badge variant="primary">
               {selectedSemester.name} {selectedSemester.academicYearName}
             </Badge>
+          </div>
+          <Alert variant="info" title={`Hari libur: ${holiday.name}`}>
+            Coverage tidak dihitung pada tanggal ini. Jurnal yang sudah ada
+            tetap tersimpan dan masuk rekap absensi.
+          </Alert>
+        </section>
+      ) : canReadAll && selectedSemester ? (
+        <section className="space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="flex items-center gap-2 text-sm font-semibold uppercase tracking-wide text-slate-500">
+              <ClipboardList className="h-4 w-4" />
+              Monitoring · {formatDateId(filters.dateTo)}
+            </h2>
+            <div className="flex flex-wrap items-center gap-2">
+              <Badge variant="primary">
+                {selectedSemester.name} {selectedSemester.academicYearName}
+              </Badge>
+              {canMarkHoliday ? (
+                <form action={markDateHoliday}>
+                  <input
+                    type="hidden"
+                    name="semesterId"
+                    value={selectedSemester.id}
+                  />
+                  <input type="hidden" name="date" value={filters.dateTo} />
+                  <input
+                    type="hidden"
+                    name="name"
+                    value="Hari libur"
+                  />
+                  <input
+                    type="hidden"
+                    name="returnTo"
+                    value={buildListHref(BASE_PATH, params)}
+                  />
+                  <ConfirmSubmit
+                    confirmVariant="primary"
+                    confirmLabel="Ya, tandai libur"
+                    pendingText="Menandai..."
+                    title="Tandai tanggal ini libur?"
+                    message={`Tanggal ${formatDateId(
+                      filters.dateTo,
+                    )} akan dikecualikan dari monitoring jurnal.${
+                      holidayJournalCount > 0
+                        ? ` Terdapat ${holidayJournalCount} jurnal pada tanggal ini; jurnal tetap tersimpan dan dihitung pada rekap.`
+                        : ""
+                    }`}
+                    className="h-8"
+                  >
+                    Tandai Libur
+                  </ConfirmSubmit>
+                </form>
+              ) : null}
+            </div>
           </div>
           <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
             <StatCard label="Slot" value={monitoringRows.length} />

@@ -75,7 +75,7 @@
 
 Guru
 ├── /dashboard                jadwal hari ini + tautan kalender
-├── /jadwal                   kalender mingguan milik sendiri
+├── /jadwal                   kalender baris per hari milik sendiri
 ├── /jurnal                   riwayat jurnal milik sendiri
 ├── /jurnal/isi/[scheduleId]?date=YYYY-MM-DD
 ├── /jurnal/[id]              detail
@@ -90,7 +90,10 @@ Admin
 ├── /admin/siswa
 ├── /admin/enrollment
 ├── /jadwal                   kalender + kelola jadwal
-├── /jadwal/jam               susunan jam, istirahat, sholat
+├── /jadwal/jam               hari aktif + susunan jam per hari
+├── /jadwal/generate          readiness + pratinjau/commit generator
+├── /kurikulum                JP mapel per kelas + pembagian guru
+├── /kalender-akademik        event libur/ujian/kegiatan
 ├── /jurnal                   monitoring semua jurnal
 ├── /rekap/absensi
 ├── /promosi
@@ -99,7 +102,10 @@ Admin
 Waka Kurikulum
 ├── /dashboard
 ├── /jadwal                   kalender + kelola jadwal
-├── /jadwal/jam               susunan jam, istirahat, sholat
+├── /jadwal/jam               hari aktif + susunan jam per hari
+├── /jadwal/generate          readiness + pratinjau/commit generator
+├── /kurikulum                JP mapel per kelas + pembagian guru
+├── /kalender-akademik        event libur/ujian/kegiatan
 ├── /guru-mapel               mapping guru–mapel
 ├── /jurnal                   monitoring
 ├── /rekap/absensi
@@ -206,33 +212,31 @@ Filter: [Kelas] [Mapel] [Guru]
 
 ### 4.4a Kalender Jadwal Mengajar
 
+Kalender memakai **satu baris per hari aktif**. Setiap hari memiliki susunan jamnya sendiri, sehingga Jumat dapat lebih pendek daripada Senin.
+
 **Desktop/tablet (≥ 1024 px)**
 
 ```text
 Kalender Mingguan · Ganjil 2026/2027
-┌──────┬────────┬────────┬────────┬────────┬────────┐
-│ Jam  │ Senin  │ Selasa │ Rabu   │ Kamis  │ Jumat  │
-├──────┼────────┼────────┼────────┼────────┼────────┤
-│07:00 │ Mat X  │ Fis XI │ Mat X  │ ...    │ ...    │
-│07:40 │        │        │        │        │        │
-│08:20 │ ── Istirahat ───────────────────────────── │
-│08:35 │ B.Indo │ ...    │ ...    │        │        │
-│11:30 │ ── Sholat Dzuhur & Istirahat ───────────── │
-│12:45 │ ...    │        │        │        │        │
-└──────┴────────┴────────┴────────┴────────┴────────┘
+┌─ Senin · 8 jadwal ──────────────────────────────┐
+│ Jam1  Jam2  Jam3  Istirahat  Jam4  ...           │
+│ [MTK ] [MTK] [BIN]           [IPA]              │
+└──────────────────────────────────────────────────┘
+┌─ Selasa · 6 jadwal ─────────────────────────────┐
+│ ...                                              │
+└──────────────────────────────────────────────────┘
 ```
+
+- Setiap baris hari menampilkan chip istirahat/sholat pada header, lalu grid jam pelajaran hari tersebut.
+- Blok jadwal memuat mapel, kelas, guru (untuk Waka/Admin) atau kelas (untuk guru), rentang jam, dan ruang.
+- Warna blok mapel berbeda per mapel agar mudah dipindai; teks tetap menjadi informasi utama.
+- Admin/Waka melihat satu kelas atau satu guru pada satu waktu melalui pemilih **Kalender untuk** (default kelas pertama); guru melihat jadwalnya sendiri.
+- Hari tanpa jam menampilkan pesan dan tautan ke pengaturan jam.
 
 **Mobile (< 1024 px)**
 
 - Tab hari dapat digeser: `Sen · Sel · Rab · Kam · Jum · Sab`, masing-masing menampilkan jumlah jadwal.
-- Satu hari ditampilkan sebagai timeline vertikal dengan gutter jam.
-- Blok jadwal memuat mapel, kelas, guru (untuk Waka/Admin) atau rentang jam (untuk guru), dan ruang.
-- Istirahat diberi pita amber; sholat/ibadah diberi pita sky.
-- Slot istirahat/sholat tidak bisa dipilih sebagai jam mengajar dan tidak memiliki aksi jurnal.
-- Warna blok mapel berbeda per mapel agar mudah dipindai; teks tetap menjadi informasi utama.
-- Admin/Waka melihat satu kelas atau satu guru pada satu waktu melalui pemilih **Kalender untuk** (default kelas pertama); guru melihat jadwalnya sendiri.
-- Blok yang melewati istirahat/sholat dipotong menjadi beberapa segmen sehingga pita istirahat dan sholat tetap terlihat.
-- Jika masih ada blok yang benar-benar overlap, jadwal dibagi ke lane berdampingan (lane packing); kartu menyesuaikan tinggi: ringkas (mapel + waktu) pada slot pendek, lalu menampilkan kelas, guru, dan ruang saat ruang cukup.
+- Satu hari ditampilkan sebagai baris yang sama dengan desktop, dapat digeser horizontal.
 
 **Salin jadwal dan jam (Admin/Waka)**
 
@@ -243,12 +247,42 @@ Kalender Mingguan · Ganjil 2026/2027
 - Hasil ditampilkan lewat toast: jumlah jam dan jadwal yang disalin, jumlah yang dilewati, serta alasan ringkas (kelas tanpa padanan, bentrok, jam tidak tersedia, atau guru-mapel belum dipetakan).
 - Operasi tidak menghapus data tujuan dan hanya menambah data yang belum bentrok.
 
-**Susunan jam (Admin/Waka)**
+**Hari aktif & susunan jam (Admin/Waka)**
 
-- Halaman `/jadwal/jam`: pilih semester, lalu CRUD entri `LESSON`, `BREAK`, `PRAYER`.
-- Form memuat nama, jenis, nomor jam pelajaran (wajib untuk `LESSON`), jam mulai, dan jam selesai.
-- Jika belum ada susunan jam, tersedia tombol **Gunakan Contoh Jam** yang membuat 8 jam pelajaran, dua istirahat, dan sholat dzuhur.
-- Jam tidak boleh overlap. Nomor jam pelajaran unik per semester.
+- Halaman `/jadwal/jam`: pilih semester, atur panel **Hari Aktif** (checkbox Senin–Minggu), lalu pilih tab hari.
+- CRUD entri `LESSON`, `BREAK`, `PRAYER` per hari. Form memuat nama, jenis, nomor jam pelajaran (wajib untuk `LESSON`), jam mulai, dan jam selesai.
+- Jika hari aktif belum punya jam, tersedia **Gunakan Contoh Jam** dan **Salin dari Hari Lain**.
+- Jam tidak boleh overlap pada hari yang sama. Nomor jam pelajaran unik per hari per semester.
+- Hari yang sudah memiliki jadwal tidak dapat dinonaktifkan.
+
+### 4.4b Kurikulum Kelas (Admin/Waka)
+
+- Filter tahun ajaran dan kelas.
+- Kartu ringkasan: total JP kelas, kapasitas minggu, sisa kapasitas.
+- Tabel mapel: nama mapel, JP/minggu, daftar guru + JP, status cocok/tidak.
+- Modal **Tambah Mapel** bersifat massal: cari mapel, centang beberapa mapel sekaligus, atur JP per baris atau lewat isian JP cepat, lalu simpan. Mapel yang sudah ada di kelas dilewati otomatis.
+- Modal **Atur Guru** menampilkan guru yang terpetakan ke mapel dengan input JP; total harus sama dengan JP mapel.
+- Modal **Ubah JP**, aksi **Hapus**.
+- Peringatan bila total JP kelas melebihi kapasitas semester.
+
+### 4.4c Generate Jadwal (Admin/Waka)
+
+- Pilih semester.
+- Kartu readiness: hari aktif & JP per hari, kapasitas, jumlah mapel kelas dan pembagian guru, daftar peringatan/error.
+- Form opsi: batas JP berurutan (default 2) dan jumlah percobaan (default 24).
+- Tombol **Buat Pratinjau** menghasilkan draft.
+- Pratinjau menampilkan statistik, daftar slot gagal beserta alasan, dan tabel blok jadwal.
+- Tombol **Commit ke Jadwal** dan **Batalkan** untuk draft.
+- Riwayat run per semester dengan status dan tautan lihat.
+
+### 4.4d Kalender Akademik (Admin/Waka)
+
+- Filter semester dan bulan.
+- Tabel event: nama, jenis, rentang tanggal, pengaruh monitoring, catatan.
+- Modal tambah/ubah: nama, jenis (`HOLIDAY`/`EXAM`/`EVENT`/`OTHER`), tanggal mulai/selesai, checkbox mengecualikan jurnal, catatan.
+- Validasi rentang di dalam semester dan tidak overlap.
+- Di dashboard dan monitoring `/jurnal`, tanggal libur menampilkan banner **“Hari libur: <nama>”**, coverage tidak dihitung, dan daftar “belum diisi” disembunyikan.
+- Aksi cepat **Tandai Libur** pada monitoring menampilkan peringatan jumlah jurnal existing; jurnal tidak dihapus.
 
 ### 4.5 Rekap Absensi
 
@@ -393,7 +427,10 @@ Siswa yang sudah terdaftar pada tahun ajaran ini dilewati.
 | `ModalForm` | `components/ui/modal-form.tsx` | Bungkus `ActionForm` untuk tambah/edit dalam modal |
 | `ConfirmSubmit` | `components/ui/confirm-submit.tsx` | Tombol aksi berisiko + modal konfirmasi |
 | `ScheduleCard` | `components/domain/schedule-card.tsx` | Kartu jadwal guru |
-| `TeachingCalendar` | `components/domain/teaching-calendar.tsx` | Kalender mingguan responsif + istirahat/sholat |
+| `TeachingCalendar` | `components/domain/teaching-calendar.tsx` | Kalender baris per hari; tiap hari memakai jam sendiri |
+| `CurriculumTable` | halaman kurikulum | JP mapel kelas + pembagian guru |
+| `GeneratePreview` | halaman generate | Readiness, draft, slot gagal, commit/cancel |
+| `AcademicCalendarTable` | halaman kalender akademik | Event libur/ujian/kegiatan |
 | `AttendanceForm` | `components/domain/attendance-form.tsx` | Form jurnal + absensi client-side |
 | `BulkEnrollmentForm` | `components/domain/bulk-enrollment-form.tsx` | Checklist siswa + pencarian untuk enrollment massal |
 | `EnrollmentTable` | `components/domain/enrollment-table.tsx` | Tabel enrollment, ubah/pindah kelas, seleksi massal |
@@ -410,7 +447,10 @@ Presentational component tidak boleh melakukan query DB. Data fetching ada di Se
 ### Empty states
 - Guru tanpa jadwal: “Belum ada jadwal hari ini. Selamat beristirahat.”
 - Kalender tanpa jadwal pada filter: “Belum ada jadwal pada filter ini.”
-- Susunan jam kosong: “Belum ada susunan jam” + CTA **Gunakan Contoh Jam**.
+- Hari tanpa jam: “Belum ada jam untuk hari <nama>” + CTA **Gunakan Contoh Jam** / **Salin dari Hari Lain**.
+- Kurikulum kosong: “Belum ada mapel untuk kelas ini” + CTA **Tambah Mapel**.
+- Draft generator kosong: “Tidak ada blok pada draft” + ajakan buat pratinjau ulang.
+- Kalender akademik kosong: “Belum ada event kalender” + CTA **Tambah Event**.
 - Jurnal kosong: “Belum ada jurnal. Isi jurnal pertamamu.”
 - Master kosong: “Belum ada data. Tambah data pertama.”
 - Filter tidak menghasilkan data: “Tidak ada data pada filter ini.” + tombol Reset.
@@ -451,11 +491,11 @@ Presentational component tidak boleh melakukan query DB. Data fetching ada di Se
 
 | Breakpoint | Fokus |
 |---|---|
-| `< 640px` | Form jurnal, dashboard guru, absensi satu kolom, kalender per hari |
-| `640–1024px` | Monitoring, tabel ringkas, wizard, kalender per hari dengan tab lebih lega |
-| `> 1024px` | Sidebar tetap, tabel lebar, master data, grid kalender mingguan |
+| `< 640px` | Form jurnal, dashboard guru, absensi satu kolom, kalender tab hari |
+| `640–1024px` | Monitoring, tabel ringkas, wizard, kurikulum, kalender tab hari dengan tab lebih lega |
+| `> 1024px` | Sidebar tetap, tabel lebar, master data, kalender semua hari sebagai baris |
 
-Prinsip: fitur guru sempurna di mobile; fitur admin dioptimalkan untuk desktop tetapi tetap dapat dipakai di tablet. Kalender tidak boleh memaksa scroll horizontal pada mobile: gunakan tab hari dan timeline satu kolom. Pada tablet, grid mingguan boleh digeser horizontal.
+Prinsip: fitur guru sempurna di mobile; fitur admin dioptimalkan untuk desktop tetapi tetap dapat dipakai di tablet. Kalender tidak boleh memaksa scroll horizontal pada mobile: gunakan tab hari; grid jam per hari boleh digeser horizontal.
 
 ---
 
@@ -483,6 +523,10 @@ Prinsip: fitur guru sempurna di mobile; fitur admin dioptimalkan untuk desktop t
 | Sudah diisi | success-soft | `CircleCheck` |
 | Istirahat | warning-soft | `Coffee` |
 | Sholat / ibadah | info-soft | `Moon` |
+| Draft generator | warning | `Clock` |
+| Diterapkan | success | `CheckCircle2` |
+| Dibatalkan | neutral | `XCircle` |
+| Hari libur | info-soft | `CalendarOff` |
 
 ---
 
@@ -494,7 +538,10 @@ Prinsip: fitur guru sempurna di mobile; fitur admin dioptimalkan untuk desktop t
 - [x] Aksi berisiko memiliki konfirmasi.
 - [x] Form menggunakan label eksplisit dan dapat dioperasikan keyboard.
 - [x] Status memakai warna + teks + ikon.
-- [x] Jadwal mengajar tampil sebagai kalender dan tetap nyaman di 360 px (tab hari + timeline).
+- [x] Jadwal mengajar tampil sebagai kalender baris per hari dan tetap nyaman di 360 px (tab hari).
 - [x] Istirahat dan waktu sholat terlihat tanpa dihitung sebagai jam mengajar.
-- [x] Susunan jam dapat diatur Admin/Waka dan divalidasi terhadap overlap.
+- [x] Hari aktif dan susunan jam per hari dapat diatur Admin/Waka dan divalidasi terhadap overlap.
+- [x] Kurikulum kelas menampilkan JP mapel + pembagian guru dengan status cocok/tidak.
+- [x] Draft generator memiliki pratinjau, daftar slot gagal, serta aksi commit/cancel dengan konfirmasi.
+- [x] Tanggal libur menampilkan banner dan menonaktifkan daftar “belum diisi” pada monitoring.
 

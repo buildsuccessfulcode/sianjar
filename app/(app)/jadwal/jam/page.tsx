@@ -2,7 +2,9 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import {
   CalendarClock,
+  CalendarRange,
   Clock,
+  Copy,
   Pencil,
   Plus,
   Sparkles,
@@ -11,7 +13,7 @@ import {
 
 import { Alert } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
-import { buttonVariants } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import {
   Card,
   CardContent,
@@ -22,18 +24,21 @@ import {
 import { ConfirmSubmit } from "@/components/ui/confirm-submit";
 import { EmptyState } from "@/components/ui/empty-state";
 import { FilterBar } from "@/components/ui/filter-bar";
-import { Field, Input, Select } from "@/components/ui/form";
+import { Checkbox, Field, Input, Select } from "@/components/ui/form";
 import { ModalForm } from "@/components/ui/modal-form";
 import { PageHeader } from "@/components/ui/page-header";
 import { SearchField } from "@/components/ui/search-field";
 import { getActiveSemester, listSemesters } from "@/data-access/master";
+import { listSemesterDays } from "@/data-access/semester-days";
 import { listTimeSlots } from "@/data-access/time-slots";
-import { TIME_SLOT_KIND_LABELS } from "@/db/schema/enums";
+import { DAY_NAMES, TIME_SLOT_KIND_LABELS } from "@/db/schema/enums";
 import { requirePagePermission } from "@/lib/dal";
 import { buildListHref } from "@/lib/pagination";
 import { cn } from "@/lib/utils";
 import {
+  copyTimeSlotsFromDayAction,
   removeTimeSlot,
+  saveSemesterDays,
   saveTimeSlot,
   seedDefaultTimeSlots,
 } from "./actions";
@@ -58,14 +63,17 @@ function shortTime(value: string) {
 function TimeSlotFields({
   slot,
   semesterId,
+  dayOfWeek,
 }: {
   slot?: SlotRow;
   semesterId: string;
+  dayOfWeek: number;
 }) {
   return (
     <>
       {slot ? <input type="hidden" name="id" value={slot.id} /> : null}
       <input type="hidden" name="semesterId" value={semesterId} />
+      <input type="hidden" name="dayOfWeek" value={dayOfWeek} />
       <Field label="Nama" htmlFor="label" name="label" required>
         <Input
           id="label"
@@ -153,9 +161,24 @@ export default async function TimeSlotPage({
     semesters[0] ??
     null;
 
-  const slots = selectedSemester
+  const allDays = selectedSemester
+    ? await listSemesterDays(selectedSemester.id)
+    : [];
+  const activeDays = allDays.filter((day) => day.isActive);
+  const requestedDay = Number(params.day);
+  const selectedDay =
+    activeDays.find((day) => day.dayOfWeek === requestedDay)?.dayOfWeek ??
+    activeDays[0]?.dayOfWeek ??
+    1;
+
+  const allSlots = selectedSemester
     ? await listTimeSlots(selectedSemester.id)
     : [];
+  const slots = allSlots.filter((slot) => slot.dayOfWeek === selectedDay);
+  const daysWithSlots = new Set(allSlots.map((slot) => slot.dayOfWeek));
+  const copySources = activeDays.filter(
+    (day) => day.dayOfWeek !== selectedDay && daysWithSlots.has(day.dayOfWeek),
+  );
 
   const filteredSlots = slots.filter((slot) => {
     const matchesKind = kind ? slot.kind === kind : true;
@@ -172,7 +195,7 @@ export default async function TimeSlotPage({
     ? `/jadwal?semesterId=${selectedSemester.id}`
     : "/jadwal";
   const selfHref = selectedSemester
-    ? `/jadwal/jam?semesterId=${selectedSemester.id}`
+    ? `/jadwal/jam?semesterId=${selectedSemester.id}&day=${selectedDay}`
     : "/jadwal/jam";
   const returnTo = buildListHref("/jadwal/jam", params);
 
@@ -180,7 +203,7 @@ export default async function TimeSlotPage({
     <div className="space-y-6">
       <PageHeader
         title="Jam Pelajaran & Istirahat"
-        description="Atur jam pelajaran, istirahat, dan waktu sholat. Susunan ini dipakai untuk semua hari pada semester terpilih."
+        description="Atur hari aktif dan susunan jam per hari. Setiap hari dapat memiliki jam, istirahat, dan waktu sholat sendiri."
         actions={
           <>
             {selectedSemester ? (
@@ -189,11 +212,14 @@ export default async function TimeSlotPage({
                 returnTo={returnTo}
                 triggerLabel="Tambah Jam"
                 triggerIcon={<Plus className="h-4 w-4" />}
-                title="Tambah Jam"
+                title={`Tambah Jam · ${DAY_NAMES[selectedDay - 1]}`}
                 description="Pilih jenis istirahat atau sholat untuk waktu non-pelajaran."
                 submitLabel="Tambah Jam"
               >
-                <TimeSlotFields semesterId={selectedSemester.id} />
+                <TimeSlotFields
+                  semesterId={selectedSemester.id}
+                  dayOfWeek={selectedDay}
+                />
               </ModalForm>
             ) : null}
             <Link
@@ -218,7 +244,7 @@ export default async function TimeSlotPage({
         <CardHeader className="pb-3">
           <CardTitle className="text-base">Semester</CardTitle>
           <CardDescription>
-            Setiap semester memiliki susunan jamnya sendiri.
+            Setiap semester memiliki hari aktif dan susunan jamnya sendiri.
           </CardDescription>
         </CardHeader>
         <CardContent>
@@ -246,17 +272,86 @@ export default async function TimeSlotPage({
         </CardContent>
       </Card>
 
+      {selectedSemester ? (
+        <Card>
+          <CardHeader className="pb-3">
+            <CardTitle className="flex items-center gap-2 text-base">
+              <CalendarRange className="h-4 w-4" />
+              Hari Aktif
+            </CardTitle>
+            <CardDescription>
+              Hari aktif dipakai generator dan kalender. Hari yang sudah memiliki
+              jadwal tidak dapat dinonaktifkan.
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            <form action={saveSemesterDays} className="space-y-3">
+              <input
+                type="hidden"
+                name="semesterId"
+                value={selectedSemester.id}
+              />
+              <div className="grid grid-cols-2 gap-1 sm:grid-cols-4 lg:grid-cols-7">
+                {DAY_NAMES.map((day, index) => (
+                  <Checkbox
+                    key={day}
+                    id={`activeDay${index + 1}`}
+                    name="days"
+                    value={index + 1}
+                    label={day}
+                    defaultChecked={allDays.some(
+                      (row) => row.dayOfWeek === index + 1 && row.isActive,
+                    )}
+                  />
+                ))}
+              </div>
+              <Button type="submit" size="sm">
+                Simpan Hari Aktif
+              </Button>
+            </form>
+          </CardContent>
+        </Card>
+      ) : null}
+
+      {selectedSemester && activeDays.length > 0 ? (
+        <div className="flex flex-wrap gap-2">
+          {activeDays.map((day) => (
+            <Link
+              key={day.dayOfWeek}
+              href={`/jadwal/jam?semesterId=${selectedSemester.id}&day=${day.dayOfWeek}`}
+              className={cn(
+                buttonVariants({
+                  variant:
+                    day.dayOfWeek === selectedDay ? "primary" : "secondary",
+                  size: "sm",
+                }),
+              )}
+            >
+              {DAY_NAMES[day.dayOfWeek - 1]}
+              {daysWithSlots.has(day.dayOfWeek) ? (
+                <Badge variant="neutral" className="ml-1">
+                  {allSlots.filter((slot) => slot.dayOfWeek === day.dayOfWeek).length}
+                </Badge>
+              ) : null}
+            </Link>
+          ))}
+        </div>
+      ) : null}
+
       <FilterBar
         resetHref={selfHref}
-        description="Cari nama jam atau saring jenisnya. Urutan tetap mengikuti waktu mulai."
+        description="Cari nama jam atau saring jenisnya pada hari terpilih."
         formClassName="sm:grid-cols-2 lg:grid-cols-4"
       >
         {selectedSemester ? (
-          <input
-            type="hidden"
-            name="semesterId"
-            value={selectedSemester.id}
-          />
+          <>
+            <input
+              type="hidden"
+              name="semesterId"
+              value={selectedSemester.id}
+            />
+            <input type="hidden" name="day" value={selectedDay} />
+          </>
         ) : null}
         <SearchField
           defaultValue={q}
@@ -276,8 +371,8 @@ export default async function TimeSlotPage({
         <div className="space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="text-sm font-semibold uppercase tracking-wide text-slate-500">
-              Susunan Jam {selectedSemester.name}{" "}
-              {selectedSemester.academicYearName}
+              Susunan Jam {DAY_NAMES[selectedDay - 1]} ·{" "}
+              {selectedSemester.name} {selectedSemester.academicYearName}
             </h2>
             <div className="flex flex-wrap items-center gap-2">
               <Badge variant="neutral">{filteredSlots.length} entri</Badge>
@@ -289,29 +384,73 @@ export default async function TimeSlotPage({
 
           {slots.length === 0 ? (
             <EmptyState
-              title="Belum ada susunan jam"
-              description="Buat susunan jam sendiri atau gunakan contoh yang sudah memuat istirahat dan sholat dzuhur."
+              title={`Belum ada jam untuk hari ${DAY_NAMES[selectedDay - 1]}`}
+              description="Gunakan contoh jam atau salin susunan jam dari hari lain yang sudah diatur."
               icon={<Clock className="h-8 w-8" />}
               action={
-                <form action={seedDefaultTimeSlots}>
-                  <input
-                    type="hidden"
-                    name="semesterId"
-                    value={selectedSemester.id}
-                  />
-                  <input type="hidden" name="returnTo" value={returnTo} />
-                  <ConfirmSubmit
-                    confirmVariant="primary"
-                    confirmLabel="Ya, gunakan"
-                    pendingText="Membuat..."
-                    title="Gunakan contoh jam"
-                    message="Buat susunan contoh berisi 8 jam pelajaran, dua istirahat, dan sholat dzuhur?"
-                    className={cn(buttonVariants({ variant: "primary" }))}
-                  >
-                    <Sparkles className="h-4 w-4" />
-                    Gunakan Contoh Jam
-                  </ConfirmSubmit>
-                </form>
+                <div className="flex flex-wrap items-center justify-center gap-2">
+                  <form action={seedDefaultTimeSlots}>
+                    <input
+                      type="hidden"
+                      name="semesterId"
+                      value={selectedSemester.id}
+                    />
+                    <input
+                      type="hidden"
+                      name="dayOfWeek"
+                      value={selectedDay}
+                    />
+                    <input type="hidden" name="returnTo" value={returnTo} />
+                    <ConfirmSubmit
+                      confirmVariant="primary"
+                      confirmLabel="Ya, gunakan"
+                      pendingText="Membuat..."
+                      title="Gunakan contoh jam"
+                      message="Buat susunan contoh berisi jam pelajaran, istirahat, dan sholat dzuhur untuk hari ini?"
+                      className={cn(buttonVariants({ variant: "primary" }))}
+                    >
+                      <Sparkles className="h-4 w-4" />
+                      Gunakan Contoh Jam
+                    </ConfirmSubmit>
+                  </form>
+                  {copySources.length > 0 ? (
+                    <ModalForm
+                      action={copyTimeSlotsFromDayAction}
+                      triggerLabel="Salin dari Hari Lain"
+                      triggerIcon={<Copy className="h-4 w-4" />}
+                      triggerVariant="secondary"
+                      title="Salin Susunan Jam"
+                      description="Salin seluruh susunan jam dari hari lain pada semester ini."
+                      submitLabel="Salin Jam"
+                      pendingText="Menyalin..."
+                    >
+                      <input
+                        type="hidden"
+                        name="semesterId"
+                        value={selectedSemester.id}
+                      />
+                      <input
+                        type="hidden"
+                        name="dayOfWeek"
+                        value={selectedDay}
+                      />
+                      <Field
+                        label="Hari sumber"
+                        htmlFor="sourceDay"
+                        name="sourceDay"
+                        required
+                      >
+                        <Select id="sourceDay" name="sourceDay" required>
+                          {copySources.map((day) => (
+                            <option key={day.dayOfWeek} value={day.dayOfWeek}>
+                              {DAY_NAMES[day.dayOfWeek - 1]}
+                            </option>
+                          ))}
+                        </Select>
+                      </Field>
+                    </ModalForm>
+                  ) : null}
+                </div>
               }
             />
           ) : filteredSlots.length === 0 ? (
@@ -373,6 +512,7 @@ export default async function TimeSlotPage({
                           <TimeSlotFields
                             slot={slot}
                             semesterId={selectedSemester.id}
+                            dayOfWeek={selectedDay}
                           />
                         </ModalForm>
                         <form action={removeTimeSlot}>
@@ -380,6 +520,11 @@ export default async function TimeSlotPage({
                             type="hidden"
                             name="semesterId"
                             value={selectedSemester.id}
+                          />
+                          <input
+                            type="hidden"
+                            name="dayOfWeek"
+                            value={selectedDay}
                           />
                           <input type="hidden" name="id" value={slot.id} />
                           <input type="hidden" name="returnTo" value={returnTo} />

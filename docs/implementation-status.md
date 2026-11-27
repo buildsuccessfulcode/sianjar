@@ -1,6 +1,6 @@
 # Implementation Status — SiJAR
 
-Terakhir diperbarui: 2026-10-29.
+Terakhir diperbarui: 2026-11-27.
 
 Dokumen ini mencatat apa yang sudah diimplementasikan, apa yang belum, dan batasan yang diketahui. Perbarui setiap menyelesaikan milestone.
 
@@ -11,19 +11,24 @@ Dokumen ini mencatat apa yang sudah diimplementasikan, apa yang belum, dan batas
 | Area | Status | Catatan |
 |---|---|---|
 | Fondasi Next.js 16 + Tailwind 4 | ✅ | App Router, Server Components, Server Actions |
+| Pemeliharaan dependency | ✅ | Audit 2026-11-27: patch/minor diperbarui; major (`typescript`, `eslint`) ditunda, lihat `architecture.md` §1 |
 | Auth.js v5 Credentials + JWT | ✅ | Session 7 hari, multi-role, login generik |
 | Ubah password mandiri | ✅ | Verifikasi password lama, password baru minimal 8 karakter, audit log |
 | RBAC matrix + ownership checks | ✅ | Permission matrix, cek kepemilikan jurnal/jadwal |
-| Schema database + migration | ✅ | 18 tabel, enum, index, partial unique index |
+| Schema database + migration | ✅ | 23 tabel, enum, index, partial unique index |
 | Seed data pilot | ✅ | Excel 2026/2027: 18 guru, 6 kelas, 26 mapel, 109 blok jadwal, siswa dummy |
 | Master data CRUD | ✅ | Tahun ajaran, semester, jurusan, kelas, mapel, guru, siswa |
 | Reset password guru | ✅ | Admin reset ke `test1234` dari daftar guru, dengan konfirmasi + audit |
 | Enrollment manual | ✅ | Create satuan/massal, edit kelas/status, pindah kelas massal, ubah status massal, reaktivasi, validasi tahun kelas |
 | Mapping guru–mapel | ✅ | Tambah/hapus mapping + mapping massal satu guru banyak mapel |
 | Jadwal CRUD + validasi bentrok | ✅ | Overlap guru/kelas, mapping mapel, ownership |
-| Susunan jam & istirahat | ✅ | `time_slots`: LESSON/BREAK/PRAYER, contoh 8 jam + dzuhur |
-| Copy jadwal & jam | ✅ P1 | Pilih semester sumber, salin jam jika tujuan kosong, mapping kelas naik tingkat, lewati bentrok, audit |
-| Kalender jadwal responsif | ✅ | Grid mingguan desktop/tablet, tab hari + timeline mobile, pemilih kelas/guru, blok dipotong di istirahat |
+| Susunan jam & istirahat | ✅ | `time_slots` per hari: LESSON/BREAK/PRAYER, hari aktif per semester |
+| Hari aktif per semester | ✅ | `semester_days` 7 baris, default Senin–Jumat, toggle dengan proteksi jadwal |
+| Kurikulum kelas | ✅ | `class_subjects` (JP mapel per kelas) + `teaching_assignments` (pembagian JP guru), tambah mapel massal via checklist, validasi total |
+| Generator jadwal | ✅ | Readiness, engine greedy + randomized restart, draft `schedule_runs`, pratinjau/commit/cancel |
+| Kalender akademik | ✅ | `semester_calendar_events` rentang tanggal, validasi overlap, state libur di dashboard & monitoring |
+| Copy jadwal & jam | ✅ P1 | Pilih semester sumber, salin jam per hari jika tujuan kosong, mapping kelas naik tingkat, lewati bentrok, audit |
+| Kalender jadwal responsif | ✅ | Grid baris per hari; setiap hari memakai susunan jamnya sendiri; tab hari mobile; pemilih kelas/guru |
 | Jurnal + absensi atomik | ✅ | Satu transaksi, exception-based attendance |
 | Dashboard guru | ✅ | Jadwal hari ini + status jurnal |
 | Monitoring Waka/Admin | ✅ | Coverage, daftar belum diisi, filter |
@@ -64,11 +69,13 @@ Dokumen ini mencatat apa yang sudah diimplementasikan, apa yang belum, dan batas
 - `db/schema/enums.ts`
 - `db/schema/auth.ts`
 - `db/schema/academic.ts`
-- `db/schema/scheduling.ts` — jadwal, jurnal, absensi, dan `time_slots`
+- `db/schema/curriculum.ts` — `class_subjects`, `teaching_assignments`
+- `db/schema/scheduling.ts` — jadwal, jurnal, absensi, `time_slots` per hari, `semester_days`, `schedule_runs`, `semester_calendar_events`
 - `db/schema/audit.ts`
 - `db/schema/index.ts`
 - `db/seed.ts`
 - `drizzle/0000_*.sql` — migration awal.
+- `drizzle/0002_*.sql` — hari aktif, jam per hari, kurikulum, generator, kalender (termasuk backfill).
 - `lib/db.ts` — lazy HTTP dan Pool.
 - `lib/audit.ts` — helper audit.
 - `lib/excel/students.ts` — template dan parser import siswa `.xlsx`.
@@ -80,8 +87,12 @@ Dokumen ini mencatat apa yang sudah diimplementasikan, apa yang belum, dan batas
 
 - `data-access/master.ts` — master data + enrollment + mapping.
 - `data-access/schedules.ts` — jadwal, monitoring, form context, copy jadwal + susunan jam antar semester.
-- `data-access/time-slots.ts` — susunan jam, istirahat, sholat, validasi overlap.
-  - `data-access/journals.ts` — simpan jurnal, detail, rekap (paged, total, per kelas, analitik per kelas/mapel/siswa).
+- `data-access/time-slots.ts` — susunan jam per hari, istirahat, sholat, validasi overlap, seed/salin per hari.
+- `data-access/semester-days.ts` — hari aktif per semester + proteksi nonaktif hari berjadwal.
+- `data-access/curriculum.ts` — JP mapel per kelas, pembagian guru, validasi total JP.
+- `data-access/schedule-generation.ts` — readiness, draft run, commit/cancel, validasi ulang saat commit.
+- `data-access/calendar.ts` — event libur/ujian, lookup tanggal, hitung jurnal dalam rentang.
+- `data-access/journals.ts` — simpan jurnal, detail, rekap (paged, total, per kelas, analitik per kelas/mapel/siswa).
 - `data-access/promotions.ts` — pratinjau, commit, cancel, riwayat.
 - `data-access/account.ts` — ubah password akun sendiri.
 - `data-access/audit.ts` — list audit.
@@ -92,7 +103,13 @@ Dokumen ini mencatat apa yang sudah diimplementasikan, apa yang belum, dan batas
 - `lib/pagination.ts` — parse page/perPage/sort, normalisasi metadata pagination, builder URL list.
 - `components/domain/attendance-form.tsx` — form jurnal + absensi client.
 - `components/domain/schedule-card.tsx` — kartu jadwal guru.
-- `components/domain/teaching-calendar.tsx` — kalender mingguan responsif + istirahat/sholat.
+- `components/domain/teaching-calendar.tsx` — kalender baris per hari, tiap hari memakai jam sendiri.
+- `lib/schedule-generator/engine.ts` — engine murni: greedy, penalty, randomized restart, merge blok berurutan.
+- `lib/schedule-generator/types.ts` — tipe input/output generator.
+- `components/domain/bulk-class-subjects-form.tsx` — checklist mapel + JP per baris untuk tambah massal.
+- `app/(app)/kurikulum/*` — halaman + action JP mapel (satuan & massal) & pembagian guru.
+- `app/(app)/jadwal/generate/*` — halaman + action readiness, pratinjau, commit/cancel.
+- `app/(app)/kalender-akademik/*` — halaman + action event kalender dan aksi cepat tandai libur.
 
 ### Routes
 
@@ -102,7 +119,10 @@ Dokumen ini mencatat apa yang sudah diimplementasikan, apa yang belum, dan batas
 | `/dashboard` | semua user login |
 | `/akun/password` | semua user login |
 | `/jadwal` | semua (guru: jadwal sendiri; Admin/Waka: kelola semua) |
-| `/jadwal/jam` | Admin, Waka |
+| `/jadwal/jam` | Admin, Waka (`manage:jadwal`) |
+| `/jadwal/generate` | Admin, Waka (`manage:jadwal`) |
+| `/kurikulum` | Admin, Waka (`manage:kurikulum`) |
+| `/kalender-akademik` | Admin, Waka (`manage:kalender_akademik`) |
 | `/jurnal` | semua (guru: milik sendiri) |
 | `/jurnal/isi/[scheduleId]` | guru pemilik atau Admin |
 | `/jurnal/[id]` | guru pemilik, Admin, Waka |
@@ -144,7 +164,7 @@ Akun seed (password default `Admin123!`, dapat diubah lewat env):
 
 Email admin mengikuti `SEED_ADMIN_EMAIL` jika diisi (default `admin@sekolah.sch.id`); password mengikuti `SEED_ADMIN_PASSWORD` (default `Admin123!`).
 
-Seed membuat tahun ajaran aktif 2026/2027, semester GANJIL aktif, 3 jurusan, 6 kelas (10/11 TSM/TKJ/LPB tanpa rombel), 26 mapel, 18 guru, 30 siswa dummy, 13 susunan jam (11 JP + 2 istirahat) yang dipakai semua hari, 109 blok jadwal, dan satu jurnal contoh.
+Seed membuat tahun ajaran aktif 2026/2027, semester GANJIL aktif, 3 jurusan, 6 kelas (10/11 TSM/TKJ/LPB tanpa rombel), 26 mapel, 18 guru, 30 siswa dummy, hari aktif Senin–Jumat, 13 susunan jam (11 JP + 2 istirahat) direplikasi untuk hari 1–5, 109 blok jadwal, `class_subjects`/`teaching_assignments` yang diturunkan dari blok jadwal, dan satu jurnal contoh.
 
 ---
 
@@ -160,7 +180,11 @@ npm run db:generate # migration 0001 time_slots berhasil dibuat
 npm run db:seed     # seed Excel 2026/2027 dijalankan pada database terhubung
 ```
 
-Build terakhir juga memverifikasi route `/jadwal` dan `/jadwal/jam`.
+Build terakhir juga memverifikasi route `/jadwal`, `/jadwal/jam`, `/jadwal/generate`, `/kurikulum`, dan `/kalender-akademik`.
+
+Generator & kalender (2026-11-27): `npm run db:generate` menghasilkan `drizzle/0002_*.sql` (ditambah backfill manual untuk `time_slots.day_of_week` dan `semester_days`). `npm run typecheck`, `npm run lint`, dan `npm run build` lulus. Migration belum dijalankan pada database nyata; jalankan `npm run db:migrate` lalu `npm run db:seed` pada database kosong untuk verifikasi alur penuh.
+
+Audit dependency 2026-11-27 (Next.js `16.4.6`, React `19.3.1`, `@types/node` `^24`) juga lulus `typecheck`, `lint` (0 error), dan `build`. Detail paket yang diperbarui dan major yang ditunda ada di `architecture.md` §1 "Pemeliharaan dependency".
 
 Seed sudah dijalankan pada database yang terhubung. Sebelum pilot, uji:
 
@@ -184,10 +208,13 @@ Seed sudah dijalankan pada database yang terhubung. Sebelum pilot, uji:
 9. **UI primitives** lokal, bukan paket shadcn/ui/Radix. Dialog memakai `window.confirm`.
 10. **Timezone**: tanggal hari ini memakai `Asia/Jakarta`; server dan DB harus konsisten menggunakan date string.
 11. **Filter status master data**: aksi nonaktifkan guru/siswa mengubah `is_active` tanpa soft delete, sehingga baris tetap muncul pada filter Nonaktif. Baris lama yang sudah soft-deleted tetap dapat muncul pada filter Nonaktif dan dapat diaktifkan kembali melalui edit atau aksi massal siswa.
-12. **Susunan jam**: satu susunan dipakai untuk semua hari dalam semester. Variasi per hari (mis. Jumat lebih pendek) belum didukung; kandidat P1.
-13. **Kalender**: menampilkan jadwal mingguan, belum menampilkan status jurnal per tanggal. Status jurnal tetap dilihat di dashboard/jurnal.
-14. **Nomor jam**: `schedules.period_start`/`period_end` harus mengacu nomor jam yang ada di susunan jam agar blok tampil pada posisi waktu yang tepat. Jika tidak ada, kalender memakai perkiraan slot terdekat.
-15. **Bulk lintas halaman**: seleksi massal enrollment hanya berlaku untuk baris pada halaman aktif, belum lintas seluruh hasil filter.
+12. **Susunan jam**: sudah per hari; belum ada pola per pekan (mis. pekan ujian) atau penyalinan jam ke seluruh hari sekaligus selain per hari.
+13. **Kalender**: menampilkan jadwal per hari, belum menampilkan status jurnal per tanggal. Status jurnal tetap dilihat di dashboard/jurnal.
+14. **Generator**: heuristik greedy + restart, bukan solusi optimal. Belum mendukung ketersediaan/preferensi guru, ruang, double-period khusus, atau menimpa jadwal lama yang belum berjurnal.
+15. **Kalender akademik**: berbasis tanggal, bukan pola mingguan. Penandaan retroaktif tidak menghapus jurnal dan tidak mengubah rekap absensi; coverage historis tidak disimpan sebagai snapshot.
+16. **Nomor jam**: `schedules.period_start`/`period_end` harus mengacu nomor jam yang ada pada hari jadwal agar blok tampil pada posisi waktu yang tepat. Jika tidak ada, kalender memakai perkiraan slot terdekat.
+17. **Bulk lintas halaman**: seleksi massal enrollment hanya berlaku untuk baris pada halaman aktif, belum lintas seluruh hasil filter.
+18. **Dependency major tertunda**: `typescript` (5 → 7) dan `eslint` (9 → 10) belum di-upgrade karena butuh migrasi konfigurasi dan verifikasi terpisah. `next-auth` tetap di v5 beta (bukan v4 stable) sesuai keputusan arsitektur.
 
 ---
 
@@ -199,6 +226,7 @@ Seed sudah dijalankan pada database yang terhubung. Sebelum pilot, uji:
 4. Tambah import Excel guru (P1).
 5. Tambah unit test untuk `lib/date.ts`, `lib/pagination.ts`, `lib/permissions.ts`, dan `data-access/promotions.ts`.
 6. Pertimbangkan audit log untuk perubahan master data penting.
-7. Tambah susunan jam berbeda per hari dan kalender berbasis tanggal (mis. melihat minggu tertentu + status jurnal).
+7. Tambah tampilan kalender berbasis tanggal (minggu tertentu + status jurnal) dan penanda libur pada kalender jadwal.
 8. Tambah seleksi massal lintas halaman dan export hasil filter pada tabel master.
+9. Tambah unit test untuk `lib/schedule-generator/engine.ts` dan data-access kurikulum/kalender.
 

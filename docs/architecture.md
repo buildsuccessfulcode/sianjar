@@ -8,8 +8,8 @@ Dokumen ini menjelaskan bagaimana kode disusun dan aturan yang harus diikuti saa
 
 | Layer | Teknologi |
 |---|---|
-| Framework | Next.js `16.4.3` (App Router, Server Components, Server Actions) |
-| UI runtime | React `19.3.0` |
+| Framework | Next.js `16.4.6` (App Router, Server Components, Server Actions) |
+| UI runtime | React `19.3.1` |
 | Styling | Tailwind CSS `4` (via `@tailwindcss/turbopack`) |
 | Auth | `next-auth@beta` (Auth.js v5), Credentials, JWT 7 hari |
 | Database | Neon PostgreSQL + Drizzle ORM |
@@ -19,6 +19,37 @@ Dokumen ini menjelaskan bagaimana kode disusun dan aturan yang harus diikuti saa
 | Password | bcryptjs |
 | Excel | exceljs (template + parsing import siswa) |
 | Deploy | Vercel + Neon |
+
+`next`, `react`, `react-dom`, dan `eslint-config-next` di-pin **eksak** di `package.json` (tanpa `^`) agar upgrade framework selalu disengaja. Paket lain memakai rentang semver dan boleh di-`npm update` selama masih di versi minor/patch.
+
+### Pemeliharaan dependency
+
+Audit dependency terakhir: **2026-11-27** (Node `24.x`, npm `11.x`).
+
+Update yang dilakukan (patch/minor, aman dalam semver):
+
+| Paket | Sebelum | Sesudah |
+|---|---|---|
+| `next` | 16.4.3 | 16.4.6 |
+| `eslint-config-next` | 16.4.3 | 16.4.6 |
+| `react` / `react-dom` | 19.3.0 | 19.3.1 |
+| `lucide-react` | 1.61.0 | 1.81.0 |
+| `tailwindcss` / `@tailwindcss/turbopack` | 4.3.3 | 4.3.5 |
+| `tailwind-merge` | 3.7.0 | 3.7.1 |
+| `@neondatabase/serverless` | 1.2.0 | 1.2.1 |
+| `ws` | 8.22.0 | 8.23.0 |
+| `@types/react` | 19.3.0 | 19.3.3 |
+| `@types/node` | 20.19.43 (`^20`) | 24.19.4 (`^24`, diselaraskan dengan runtime Node 24) |
+
+Major yang **sengaja ditunda** (perlu task migrasi terpisah + verifikasi penuh):
+
+| Paket | Versi kini | Versi major terbaru | Alasan ditunda |
+|---|---|---|---|
+| `typescript` | 5.9.3 | 7.0.2 | Lompatan major besar (5→7), perlu evaluasi breaking change compiler dan plugin. |
+| `eslint` | 9.39.5 | 10.15.0 | Major baru; konfigurasi flat config & `eslint-config-next` perlu disesuaikan. |
+| `next-auth` | 5.0.0-beta.32 | 4.24.15 (stable) | Proyek sengaja memakai Auth.js v5 beta; "latest" adalah v4 sehingga tidak relevan untuk diturunkan. |
+
+Kebijakan: lakukan audit dependency berkala, update patch/minor lebih dulu, dan jalankan `npm run typecheck`, `npm run lint`, serta `npm run build` setelah setiap update. Pecah upgrade major menjadi PR tersendiri.
 
 ### Keputusan penting
 
@@ -51,8 +82,14 @@ app/
     jadwal/
       page.tsx                   kalender + kelola jadwal
       actions.ts
-      jam/page.tsx               susunan jam, istirahat, sholat
+      jam/page.tsx               hari aktif + susunan jam per hari
       jam/actions.ts
+      generate/page.tsx          readiness, pratinjau, commit/cancel generator
+      generate/actions.ts
+    kurikulum/page.tsx           JP mapel per kelas + pembagian guru
+    kurikulum/actions.ts
+    kalender-akademik/page.tsx   event libur/ujian/kegiatan
+    kalender-akademik/actions.ts
     rekap/absensi/page.tsx
     rekap/absensi/export/route.ts
     admin/
@@ -84,6 +121,7 @@ components/
 
 db/
   schema/                        definisi tabel Drizzle per domain
+    curriculum.ts                class_subjects, teaching_assignments
   index.ts                       export schema + tipe
   seed.ts                        seed data pilot
 
@@ -95,15 +133,21 @@ lib/
   date.ts                        timezone Asia/Jakarta, format tanggal
   utils.ts                       cn(), format helper
   pagination.ts                  parse page/perPage/sort + metadata + URL builder
+  schedule-generator/engine.ts   engine generator murni (greedy + restart)
+  schedule-generator/types.ts    tipe input/output generator
   excel/students.ts              template + parsing Excel import siswa (server-only)
   excel/attendance-recap.ts      builder workbook laporan analitik rekap absensi (server-only)
-  validators/                    schema Zod per domain
+  validators/                    schema Zod per domain (curriculum, schedule-generation, calendar)
   audit.ts                       helper pencatatan audit
 
 data-access/                    query + aturan bisnis + otorisasi
   master.ts
   schedules.ts
-  time-slots.ts                  susunan jam, istirahat, sholat
+  time-slots.ts                  susunan jam per hari, istirahat, sholat
+  semester-days.ts               hari aktif per semester
+  curriculum.ts                  JP mapel per kelas + pembagian guru
+  schedule-generation.ts         readiness, draft run, commit/cancel generator
+  calendar.ts                    event kalender libur/ujian + lookup tanggal
   journals.ts
   promotions.ts
   account.ts                     ubah password akun sendiri
@@ -238,6 +282,8 @@ export function hasPermission(roles: Role[], permission: Permission): boolean
 export function requireRole(user, role): void
 ```
 
+Permission tambahan: `manage:kurikulum` (ADMIN + WAKA_KURIKULUM) untuk JP mapel per kelas dan pembagian guru; `manage:kalender_akademik` (ADMIN + WAKA_KURIKULUM) untuk event libur/ujian; generator memakai `manage:jadwal`.
+
 Aturan tambahan yang **tidak** bisa diwakili matrix:
 - Guru hanya boleh membuat jurnal untuk `schedule.teacher_id === user.id`.
 - Guru hanya boleh mengedit jurnal miliknya (Admin boleh semua).
@@ -363,7 +409,11 @@ await db.transaction(async (tx) => {
 
 Aksi minimal yang dicatat:
 - `schedule.create`, `schedule.update`, `schedule.delete`
-- `time_slot.create`, `time_slot.update`, `time_slot.delete`, `time_slot.seed_default`
+- `time_slot.create`, `time_slot.update`, `time_slot.delete`, `time_slot.seed_default`, `time_slot.copy_day`
+- `semester_days.update`
+- `class_subject.create`, `class_subject.update`, `class_subject.delete`, `teaching_assignment.set`
+- `schedule.run.commit`, `schedule.run.cancel`
+- `calendar_event.create`, `calendar_event.update`, `calendar_event.delete`
 - `promotion.commit`, `promotion.cancel`
 - `academic_year.activate`
 

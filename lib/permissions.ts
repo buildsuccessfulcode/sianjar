@@ -3,6 +3,8 @@ import type { Role } from "@/db/schema/enums";
 export const PERMISSIONS = [
   "manage:master_data",
   "manage:jadwal",
+  "manage:kurikulum",
+  "manage:kalender_akademik",
   "manage:mapping_guru_mapel",
   "read:jadwal_own",
   "create:jurnal_own",
@@ -21,6 +23,8 @@ export const ROLE_PERMISSIONS: Record<Role, Permission[]> = {
   ADMIN: [...PERMISSIONS],
   WAKA_KURIKULUM: [
     "manage:jadwal",
+    "manage:kurikulum",
+    "manage:kalender_akademik",
     "manage:mapping_guru_mapel",
     "read:jadwal_own",
     "create:jurnal_own",

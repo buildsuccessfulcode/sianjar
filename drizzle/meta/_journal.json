@@ -15,6 +15,13 @@
       "when": 1793001033426,
       "tag": "0001_bent_maelstrom",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1795780247017,
+      "tag": "0002_crazy_may_parker",
+      "breakpoints": true
     }
   ]
 }

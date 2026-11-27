@@ -1,12 +1,11 @@
 "use client";
 
 import {
-  cloneElement,
-  isValidElement,
+  createContext,
+  useContext,
   useState,
   type InputHTMLAttributes,
   type LabelHTMLAttributes,
-  type ReactElement,
   type ReactNode,
   type SelectHTMLAttributes,
   type TextareaHTMLAttributes,
@@ -15,6 +14,15 @@ import { Eye, EyeOff } from "lucide-react";
 
 import { useFormStateContext } from "@/components/ui/form-state";
 import { cn } from "@/lib/utils";
+
+const FieldContext = createContext<{
+  describedBy?: string;
+  invalid?: boolean;
+}>({});
+
+function useFieldContext() {
+  return useContext(FieldContext);
+}
 
 const controlClass =
   "w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 shadow-sm outline-none transition placeholder:text-slate-400 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-200 disabled:cursor-not-allowed disabled:bg-slate-50 disabled:text-slate-500";
@@ -64,26 +72,17 @@ export function Field({
       ? `${htmlFor}-hint`
       : undefined;
 
-  const control = isValidElement(children)
-    ? cloneElement(
-        children as ReactElement<{
-          "aria-describedby"?: string;
-          "aria-invalid"?: boolean;
-        }>,
-        {
-          "aria-describedby": describedBy,
-          "aria-invalid": errorText ? true : undefined,
-        },
-      )
-    : children;
-
   return (
     <div className={cn("space-y-1.5", className)}>
       <Label htmlFor={htmlFor}>
         {label}
         {required ? <span className="ml-0.5 text-red-600">*</span> : null}
       </Label>
-      {control}
+      <FieldContext.Provider
+        value={{ describedBy, invalid: errorText ? true : undefined }}
+      >
+        {children}
+      </FieldContext.Provider>
       {hint && !errorText ? (
         <p id={`${htmlFor}-hint`} className="text-xs text-slate-500">
           {hint}
@@ -103,15 +102,20 @@ export function Input({
   invalid,
   ...props
 }: InputHTMLAttributes<HTMLInputElement> & { invalid?: boolean }) {
+  const field = useFieldContext();
+  const resolvedInvalid = invalid ?? field.invalid;
+  const describedBy = props["aria-describedby"] ?? field.describedBy;
+
   return (
     <input
       className={cn(
         controlClass,
-        invalid && "border-red-400 focus:border-red-500 focus:ring-red-200",
+        resolvedInvalid && "border-red-400 focus:border-red-500 focus:ring-red-200",
         className,
       )}
-      aria-invalid={invalid || undefined}
       {...props}
+      aria-describedby={describedBy}
+      aria-invalid={resolvedInvalid || undefined}
     />
   );
 }
@@ -153,16 +157,21 @@ export function Textarea({
   invalid,
   ...props
 }: TextareaHTMLAttributes<HTMLTextAreaElement> & { invalid?: boolean }) {
+  const field = useFieldContext();
+  const resolvedInvalid = invalid ?? field.invalid;
+  const describedBy = props["aria-describedby"] ?? field.describedBy;
+
   return (
     <textarea
       className={cn(
         controlClass,
         "min-h-24",
-        invalid && "border-red-400 focus:border-red-500 focus:ring-red-200",
+        resolvedInvalid && "border-red-400 focus:border-red-500 focus:ring-red-200",
         className,
       )}
-      aria-invalid={invalid || undefined}
       {...props}
+      aria-describedby={describedBy}
+      aria-invalid={resolvedInvalid || undefined}
     />
   );
 }
@@ -173,15 +182,20 @@ export function Select({
   children,
   ...props
 }: SelectHTMLAttributes<HTMLSelectElement> & { invalid?: boolean }) {
+  const field = useFieldContext();
+  const resolvedInvalid = invalid ?? field.invalid;
+  const describedBy = props["aria-describedby"] ?? field.describedBy;
+
   return (
     <select
       className={cn(
         controlClass,
-        invalid && "border-red-400 focus:border-red-500 focus:ring-red-200",
+        resolvedInvalid && "border-red-400 focus:border-red-500 focus:ring-red-200",
         className,
       )}
-      aria-invalid={invalid || undefined}
       {...props}
+      aria-describedby={describedBy}
+      aria-invalid={resolvedInvalid || undefined}
     >
       {children}
     </select>

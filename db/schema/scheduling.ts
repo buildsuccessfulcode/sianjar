@@ -4,7 +4,9 @@ import {
   check,
   date,
   index,
+  jsonb,
   pgTable,
+  primaryKey,
   smallint,
   text,
   time,
@@ -16,7 +18,36 @@ import {
 
 import { users } from "./auth";
 import { classes, semesters, students, subjects } from "./academic";
-import { attendanceStatusEnum, timeSlotKindEnum } from "./enums";
+import {
+  attendanceStatusEnum,
+  calendarEventKindEnum,
+  scheduleRunStatusEnum,
+  timeSlotKindEnum,
+} from "./enums";
+
+export const semesterDays = pgTable(
+  "semester_days",
+  {
+    semesterId: uuid("semester_id")
+      .notNull()
+      .references(() => semesters.id, { onDelete: "cascade" }),
+    dayOfWeek: smallint("day_of_week").notNull(),
+    isActive: boolean("is_active").notNull().default(true),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.semesterId, t.dayOfWeek] }),
+    check(
+      "chk_semester_day_of_week",
+      sql`${t.dayOfWeek} BETWEEN 1 AND 7`,
+    ),
+  ],
+);
 
 export const timeSlots = pgTable(
   "time_slots",
@@ -25,6 +56,7 @@ export const timeSlots = pgTable(
     semesterId: uuid("semester_id")
       .notNull()
       .references(() => semesters.id),
+    dayOfWeek: smallint("day_of_week").notNull(),
     label: varchar("label", { length: 64 }).notNull(),
     kind: timeSlotKindEnum("kind").notNull().default("LESSON"),
     periodNumber: smallint("period_number"),
@@ -38,11 +70,19 @@ export const timeSlots = pgTable(
       .defaultNow(),
   },
   (t) => [
-    index("idx_time_slots_semester").on(t.semesterId, t.startTime),
-    uniqueIndex("uq_time_slot_semester_period")
-      .on(t.semesterId, t.periodNumber)
+    index("idx_time_slots_semester_day").on(
+      t.semesterId,
+      t.dayOfWeek,
+      t.startTime,
+    ),
+    uniqueIndex("uq_time_slot_semester_day_period")
+      .on(t.semesterId, t.dayOfWeek, t.periodNumber)
       .where(sql`${t.periodNumber} IS NOT NULL`),
     check("chk_time_slot_range", sql`${t.endTime} > ${t.startTime}`),
+    check(
+      "chk_time_slot_day_of_week",
+      sql`${t.dayOfWeek} BETWEEN 1 AND 7`,
+    ),
     check(
       "chk_time_slot_period",
       sql`(${t.kind} = 'LESSON' AND ${t.periodNumber} IS NOT NULL AND ${t.periodNumber} BETWEEN 1 AND 20) OR (${t.kind} <> 'LESSON' AND ${t.periodNumber} IS NULL)`,
@@ -159,5 +199,69 @@ export const attendanceRecords = pgTable(
     uniqueIndex("uq_attendance_journal_student").on(t.journalId, t.studentId),
     index("idx_attendance_journal").on(t.journalId),
     index("idx_attendance_student").on(t.studentId),
+  ],
+);
+
+export const scheduleRuns = pgTable(
+  "schedule_runs",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    semesterId: uuid("semester_id")
+      .notNull()
+      .references(() => semesters.id),
+    status: scheduleRunStatusEnum("status").notNull().default("DRAFT"),
+    createdBy: uuid("created_by")
+      .notNull()
+      .references(() => users.id),
+    payload: jsonb("payload"),
+    summary: jsonb("summary"),
+    committedAt: timestamp("committed_at", { withTimezone: true }),
+    cancelledAt: timestamp("cancelled_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (t) => [
+    index("idx_schedule_runs_semester_status").on(t.semesterId, t.status),
+    index("idx_schedule_runs_created").on(t.createdAt),
+  ],
+);
+
+export const semesterCalendarEvents = pgTable(
+  "semester_calendar_events",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    semesterId: uuid("semester_id")
+      .notNull()
+      .references(() => semesters.id, { onDelete: "cascade" }),
+    startDate: date("start_date").notNull(),
+    endDate: date("end_date").notNull(),
+    name: varchar("name", { length: 120 }).notNull(),
+    kind: calendarEventKindEnum("kind").notNull().default("HOLIDAY"),
+    affectsJournal: boolean("affects_journal").notNull().default(true),
+    note: text("note"),
+    createdBy: uuid("created_by")
+      .notNull()
+      .references(() => users.id),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (t) => [
+    index("idx_calendar_events_semester_range").on(
+      t.semesterId,
+      t.startDate,
+      t.endDate,
+    ),
+    check(
+      "chk_calendar_event_range",
+      sql`${t.endDate} >= ${t.startDate}`,
+    ),
   ],
 );

@@ -104,11 +104,11 @@ Aplikasi dirancang untuk berjalan di stack gratis pada tahap pilot: Vercel Hobby
 **Sebagai** guru, **saya ingin** melihat jadwal mengajar mingguan dalam tampilan kalender **agar** jam mengajar, istirahat, dan waktu sholat mudah dibaca dari ponsel.
 
 - `/jadwal` dapat diakses semua role; guru hanya melihat jadwal miliknya.
-- Tampilan kalender menampilkan hari, jam pelajaran, istirahat, dan waktu sholat dari susunan jam semester.
-- Desktop/tablet menampilkan grid mingguan; mobile menampilkan tab hari + timeline vertikal.
+- Tampilan kalender menampilkan satu baris per hari; setiap hari memakai susunan jam, istirahat, dan waktu sholatnya sendiri.
+- Desktop/tablet menampilkan semua hari aktif sebagai baris; mobile menampilkan tab hari.
 - Slot istirahat dan sholat diberi warna berbeda dan tidak dihitung sebagai jam mengajar.
-- Jika susunan jam belum diatur, tampil daftar jadwal sederhana dan ajakan mengatur jam.
-- Kalender mengikuti filter semester; Admin/Waka dapat memfilter guru, kelas, dan hari.
+- Jika susunan jam belum diatur pada suatu hari, tampil pesan pada hari tersebut dan ajakan mengatur jam.
+- Kalender mengikuti filter semester; Admin/Waka dapat memfilter guru, kelas, dan hari aktif.
 
 ### US-03 Guru Mengisi Jurnal dan Absensi
 
@@ -129,13 +129,27 @@ Aplikasi dirancang untuk berjalan di stack gratis pada tahap pilot: Vercel Hobby
 **Sebagai** Waka Kurikulum, **saya ingin** membuat jadwal per semester **agar** guru punya acuan mengajar.
 
 - Jadwal terikat ke semester, kelas, mapel, guru, hari, dan rentang jam pelajaran.
-- Admin/Waka mengatur susunan jam per semester: jam pelajaran, istirahat, dan waktu sholat/ibadah; tiap entri memiliki jam mulai dan selesai.
-- Jam pelajaran memiliki nomor urut yang dipakai `period_start`/`period_end` pada jadwal.
+- Admin/Waka mengatur hari aktif per semester (default Senin–Jumat; Sabtu/Minggu dapat diaktifkan).
+- Admin/Waka mengatur susunan jam per hari: jam pelajaran, istirahat, dan waktu sholat/ibadah; tiap entri memiliki jam mulai dan selesai.
+- Jam pelajaran memiliki nomor urut yang dipakai `period_start`/`period_end` pada jadwal dan harus tersedia pada hari tersebut.
 - Sistem menolak bentrok guru pada semester, hari, dan jam yang overlap.
 - Sistem menolak bentrok kelas pada semester, hari, dan jam yang overlap.
-- Jadwal ditampilkan dalam kalender mingguan yang menyertakan istirahat dan waktu sholat.
+- Jadwal manual hanya boleh dibuat pada hari aktif.
+- Hari yang sudah memiliki jadwal tidak dapat dinonaktifkan.
+- Jadwal ditampilkan dalam kalender baris per hari yang menyertakan istirahat dan waktu sholat tiap hari.
 - Jadwal yang sudah memiliki jurnal tidak boleh dihapus.
 - Perubahan guru pada slot ber-jurnal diperbolehkan, karena `journals.teacher_id` adalah snapshot.
+
+### US-04b Waka Menyusun Kurikulum dan Generate Jadwal
+
+**Sebagai** Waka Kurikulum, **saya ingin** menentukan JP mapel per kelas, membagi JP ke guru, lalu membuat jadwal otomatis **agar** penyusunan jadwal lebih cepat dan konsisten.
+
+- Halaman `/kurikulum`: pilih tahun ajaran dan kelas; atur `weekly_periods` per mapel dan pembagian JP ke guru pengampu.
+- Total JP guru harus sama dengan JP mapel; guru harus terpetakan ke mapel.
+- Peringatan bila total JP kelas atau beban guru melebihi kapasitas minggu.
+- Halaman `/jadwal/generate`: readiness (hari aktif, jam, kurikulum, mapping, kapasitas), opsi batas JP berurutan, pratinjau `DRAFT`, commit/cancel, dan riwayat run.
+- Draft tidak mengubah jadwal sampai commit; commit memvalidasi ulang konflik dan mapping.
+- Hasil yang tidak dapat ditempatkan dilaporkan sebagai slot gagal, bukan bentrok.
 
 ### US-05 Monitoring Jurnal
 
@@ -145,6 +159,18 @@ Aplikasi dirancang untuk berjalan di stack gratis pada tahap pilot: Vercel Hobby
 - Daftar slot yang belum diisi beserta guru, mapel, kelas, dan jam.
 - Filter kelas, mapel, dan guru.
 - Bisa memilih tanggal monitoring.
+- Jika tanggal monitoring adalah hari libur yang mengecualikan jurnal, tampilkan state libur, coverage `N/A`, dan sembunyikan daftar "belum diisi".
+- Admin/Waka dapat menandai tanggal monitoring sebagai libur dengan aksi cepat; peringatan jumlah jurnal existing ditampilkan dan jurnal tidak dihapus.
+
+### US-05b Menandai Hari Libur Akademik
+
+**Sebagai** Admin/Waka, **saya ingin** mengelola hari libur, ujian, dan kegiatan akademik berbasis rentang tanggal **agar** monitoring tidak menghitung slot kosong pada hari tersebut.
+
+- Halaman `/kalender-akademik`: daftar event per semester dengan filter bulan dan CRUD.
+- Rentang tanggal wajib di dalam semester dan tidak overlap dengan event lain.
+- Libur sehari memakai `start_date = end_date`.
+- `affects_journal = true` mengecualikan monitoring; jurnal existing tetap tersimpan dan masuk rekap absensi.
+- Input retroaktif diizinkan.
 
 ### US-06 Rekap Absensi
 
@@ -222,19 +248,20 @@ Prioritas: **P0** wajib v1, **P1** nice-to-have, **P2** roadmap.
 
 - CRUD jadwal per semester.
 - Validasi bentrok guru dan kelas dengan overlap periode.
-- CRUD susunan jam per semester dengan jenis `LESSON`, `BREAK`, atau `PRAYER`; mendukung istirahat dan waktu sholat.
-- Seed contoh susunan jam memuat 8 jam pelajaran, dua istirahat, dan sholat dzuhur.
-- Tampilan kalender mingguan (grid di desktop/tablet, tab hari + timeline di mobile).
+- Hari aktif per semester (`semester_days`): 7 baris, default Senin–Jumat; menonaktifkan hari berjadwal ditolak.
+- CRUD susunan jam per hari dengan jenis `LESSON`, `BREAK`, atau `PRAYER`; mendukung istirahat dan waktu sholat.
+- Seed contoh susunan jam memuat jam pelajaran, istirahat, dan sholat dzuhur; dapat disalin dari hari lain.
+- Tampilan kalender baris per hari (tab hari di mobile).
 - Filter guru/kelas/mapel/hari + pencarian untuk Admin/Waka; guru hanya melihat jadwal sendiri.
 - Tampilan daftar tetap tersedia di bawah kalender untuk Admin/Waka yang mengelola slot, dengan sorting, grouping per hari, dan pagination server-side.
-- Jika susunan jam sudah diatur, nomor jam pada jadwal harus ada di susunan jam (`LESSON`); jika belum diatur, jadwal tetap boleh dibuat.
+- Nomor jam pada jadwal harus ada pada susunan jam `LESSON` di hari yang sama; hari harus aktif dan memiliki jam pelajaran.
 - Copy jadwal dan susunan jam dari semester sebelumnya — P1 (diimplementasikan).
   - Sumber dipilih dari semester yang lebih awal; default semester terdekat.
   - Susunan jam disalin hanya jika semester tujuan belum memiliki susunan jam.
   - Kelas tujuan dipetakan mengikuti aturan promosi atau kenaikan tingkat (X → XI); kelas tanpa padanan dilewati.
   - Jadwal dengan guru-mapel tidak terpetakan, nomor jam tidak tersedia, atau bentrok dengan jadwal tujuan dilewati dan dilaporkan.
   - Penyalinan memakai satu transaksi dan dicatat di audit log.
-- Susunan jam berbeda per hari (mis. Jumat lebih pendek) — P1.
+- Susunan jam berbeda per hari didukung (mis. Jumat lebih pendek). Pola per pekan (mis. pekan ujian) — P2.
 
 ### FR-04 Jurnal dan Absensi — P0
 
@@ -284,12 +311,30 @@ Prioritas: **P0** wajib v1, **P1** nice-to-have, **P2** roadmap.
 
 - Banner jadwal belum diisi sudah ditampilkan sebagai bagian dashboard guru.
 
+### FR-10 Kurikulum Kelas dan Generator Jadwal — P0 (diimplementasikan)
+
+- `class_subjects` menyimpan JP mingguan per kelas per mapel; `teaching_assignments` membagi JP ke guru.
+- Invariant: total JP guru = JP mapel; guru harus terpetakan di `teacher_subjects`.
+- Readiness generator: hari aktif punya jam, kurikulum tersedia, mapping lengkap, kapasitas kelas/guru cukup.
+- Generator greedy + randomized restart, batas JP berurutan, menghasilkan blok `period_start..period_end`.
+- Pratinjau disimpan sebagai `schedule_runs` `DRAFT`; commit memvalidasi ulang dan mencatat audit; cancel hanya mengubah status.
+- Slot yang tidak dapat ditempatkan dilaporkan dengan alasan.
+
+### FR-11 Kalender Akademik dan Hari Libur — P0 (diimplementasikan)
+
+- `semester_calendar_events` berbasis rentang tanggal dan jenis (`HOLIDAY`, `EXAM`, `EVENT`, `OTHER`).
+- Validasi: rentang di dalam semester, tidak overlap; retroaktif diizinkan.
+- Dashboard dan monitoring jurnal menampilkan state libur bila `affects_journal = true`; coverage tidak dihitung.
+- Jurnal existing pada hari libur tetap tersimpan dan dihitung pada rekap absensi.
+
 ### 7.1 Permission Matrix
 
 | Permission | ADMIN | WAKA_KURIKULUM | GURU |
 |---|---|---|---|
 | `manage:master_data` | ✅ | ❌ | ❌ |
 | `manage:jadwal` | ✅ | ✅ | ❌ |
+| `manage:kurikulum` | ✅ | ✅ | ❌ |
+| `manage:kalender_akademik` | ✅ | ✅ | ❌ |
 | `manage:mapping_guru_mapel` | ✅ | ✅ | ❌ |
 | `read:jadwal_own` | ✅ | ✅ | ✅ |
 | `create:jurnal_own` | ✅ | ✅ (jika GURU) | ✅ |
@@ -339,6 +384,9 @@ Prioritas: **P0** wajib v1, **P1** nice-to-have, **P2** roadmap.
 |---|---|---|
 | **M0 Fondasi** | Setup stack, auth, RBAC, schema, app shell, seed | Selesai |
 | **M1 Jadwal** | CRUD jadwal, susunan jam + istirahat/sholat, kalender responsif, validasi bentrok | Selesai |
+| **M1a Hari aktif & jam per hari** | `semester_days`, jam per hari, kalender baris per hari, copy per hari | Selesai |
+| **M1b Kurikulum & generator** | JP mapel per kelas, pembagian guru, readiness, engine, draft/commit | Selesai |
+| **M1c Kalender akademik** | Event libur/ujian berbasis rentang, state libur monitoring | Selesai |
 | **M2 Jurnal + Absensi** | Alur guru, transaksi atomik, monitoring, riwayat | Selesai |
 | **M3 Naik Kelas** | Mapping, pratinjau, commit, cancel, audit | Selesai (override per siswa P1) |
 | **M4 Rekap + Laporan** | Rekap absensi, coverage jurnal, export Excel analitik | Selesai |
@@ -373,7 +421,12 @@ Prioritas: **P0** wajib v1, **P1** nice-to-have, **P2** roadmap.
 
 - **Jurnal** — catatan satu pertemuan KBM, terikat `schedule_id` + `date`.
 - **Slot jadwal** — kombinasi guru × mapel × kelas × semester × hari × jam.
-- **Susunan jam** — daftar entri jam per semester berisi jam pelajaran, istirahat, atau waktu sholat beserta jam mulai/selesai.
+- **Hari aktif** — hari dalam sepekan yang dipakai pada suatu semester (`semester_days`).
+- **Susunan jam** — daftar entri jam per hari berisi jam pelajaran, istirahat, atau waktu sholat beserta jam mulai/selesai.
+- **JP mapel kelas** — jumlah jam pelajaran mingguan suatu mapel pada suatu kelas (`class_subjects`).
+- **Pembagian JP** — alokasi JP mapel kelas ke satu atau beberapa guru (`teaching_assignments`).
+- **Draft generator** — hasil pratinjau jadwal (`schedule_runs`) yang belum mengubah `schedules` sampai di-commit.
+- **Kalender akademik** — event berbasis rentang tanggal (libur/ujian/kegiatan) yang dapat mengecualikan monitoring jurnal.
 - **Enrollment** — penempatan siswa pada kelas di tahun ajaran tertentu.
 - **Batch promosi** — satu eksekusi naik kelas untuk transisi tahun ajaran.
 - **Coverage jurnal** — persentase slot yang sudah diisi jurnal pada periode tertentu.

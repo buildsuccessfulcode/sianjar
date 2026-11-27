@@ -5,11 +5,13 @@ import { cn } from "@/lib/utils";
 export function StatCard({
   label,
   value,
+  hint,
   icon,
   tone = "neutral",
 }: {
   label: string;
   value: ReactNode;
+  hint?: ReactNode;
   icon?: ReactNode;
   tone?: "neutral" | "success" | "danger" | "warning" | "primary";
 }) {
@@ -29,6 +31,9 @@ export function StatCard({
           <p className="mt-2 text-2xl font-semibold tracking-tight text-slate-900 sm:text-3xl">
             {value}
           </p>
+          {hint ? (
+            <p className="mt-1 text-xs text-slate-500">{hint}</p>
+          ) : null}
         </div>
         {icon ? (
           <div

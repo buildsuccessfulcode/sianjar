@@ -28,6 +28,12 @@ import {
   listClasses,
 } from "@/data-access/master";
 import {
+  countJournalsInRange,
+  getCalendarEventForDate,
+} from "@/data-access/calendar";
+import { markDateHoliday } from "@/app/(app)/kalender-akademik/actions";
+import { ConfirmSubmit } from "@/components/ui/confirm-submit";
+import {
   getTodaySchedulesForTeacher,
   listDaySchedulesForMonitoring,
 } from "@/data-access/schedules";
@@ -45,6 +51,19 @@ export default async function DashboardPage() {
 
   const isTeacher = hasRole(user.roles, "GURU");
   const isMonitor = hasPermission(user.roles, "read:jurnal_all");
+  const holiday = activeSemester
+    ? await getCalendarEventForDate(activeSemester.id, today, {
+        affectsJournalOnly: true,
+      })
+    : null;
+  const canMarkHoliday = hasPermission(
+    user.roles,
+    "manage:kalender_akademik",
+  );
+  const holidayJournalCount =
+    canMarkHoliday && activeSemester && !holiday
+      ? await countJournalsInRange(activeSemester.id, today, today)
+      : 0;
 
   const teacherData =
     isTeacher && activeSemester
@@ -127,17 +146,52 @@ export default async function DashboardPage() {
         </Alert>
       ) : null}
 
-      {isMonitor ? (
+      {holiday ? (
+        <Alert variant="info" title={`Hari libur: ${holiday.name}`}>
+          Monitoring jurnal tidak dihitung pada tanggal ini. Jurnal yang sudah
+          ada tetap tersimpan dan masuk rekap absensi.
+        </Alert>
+      ) : null}
+
+      {isMonitor && !holiday ? (
         <section className="space-y-3">
-          <div className="flex items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="text-lg font-semibold tracking-tight text-slate-900">
               Monitoring Jurnal Hari Ini
             </h2>
-            <Badge variant="primary">
-              {activeSemester
-                ? `${activeSemester.name} ${activeSemester.academicYearName}`
-                : "Semester belum aktif"}
-            </Badge>
+            <div className="flex flex-wrap items-center gap-2">
+              <Badge variant="primary">
+                {activeSemester
+                  ? `${activeSemester.name} ${activeSemester.academicYearName}`
+                  : "Semester belum aktif"}
+              </Badge>
+              {canMarkHoliday && activeSemester ? (
+                <form action={markDateHoliday}>
+                  <input
+                    type="hidden"
+                    name="semesterId"
+                    value={activeSemester.id}
+                  />
+                  <input type="hidden" name="date" value={today} />
+                  <input type="hidden" name="name" value="Hari libur" />
+                  <input type="hidden" name="returnTo" value="/dashboard" />
+                  <ConfirmSubmit
+                    confirmVariant="primary"
+                    confirmLabel="Ya, tandai libur"
+                    pendingText="Menandai..."
+                    title="Tandai hari ini libur?"
+                    message={`Monitoring hari ini akan dikecualikan.${
+                      holidayJournalCount > 0
+                        ? ` Terdapat ${holidayJournalCount} jurnal hari ini; jurnal tetap tersimpan dan dihitung pada rekap.`
+                        : ""
+                    }`}
+                    className="h-8"
+                  >
+                    Tandai Libur
+                  </ConfirmSubmit>
+                </form>
+              ) : null}
+            </div>
           </div>
 
           <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">

@@ -24,12 +24,15 @@ export type SeedClass = {
 };
 
 export type SeedTimeSlot = {
+  dayOfWeek?: number;
   label: string;
   kind: "LESSON" | "BREAK" | "PRAYER";
   periodNumber: number | null;
   startTime: string;
   endTime: string;
 };
+
+export const ACTIVE_DAYS = [1, 2, 3, 4, 5] as const;
 
 export type SeedSchedule = {
   classKey: string;
