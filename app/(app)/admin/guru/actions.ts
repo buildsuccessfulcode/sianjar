@@ -6,6 +6,7 @@ import { redirect } from "next/navigation";
 import {
   createTeacher,
   DEFAULT_RESET_PASSWORD,
+  deleteTeacher as deleteTeacherRecord,
   resetTeacherPassword as resetTeacherPasswordRecord,
   setTeacherActive,
   updateTeacher,
@@ -99,6 +100,22 @@ export async function resetTeacherPassword(formData: FormData) {
       "success",
       `Password guru berhasil direset ke ${DEFAULT_RESET_PASSWORD}.`,
     ),
+  );
+}
+
+export async function deleteTeacher(formData: FormData) {
+  try {
+    const actor = await assertPermission("manage:master_data");
+    await deleteTeacherRecord(String(formData.get("id")), actor.id);
+  } catch (error) {
+    redirect(redirectWithFlash(formData, PATH, "error", errorMessage(error)));
+  }
+  revalidatePath(PATH);
+  revalidatePath("/guru-mapel");
+  revalidatePath("/jadwal");
+  revalidatePath("/nilai");
+  redirect(
+    redirectWithFlash(formData, PATH, "success", "Guru dihapus permanen."),
   );
 }
 

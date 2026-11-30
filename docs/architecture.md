@@ -17,7 +17,7 @@ Dokumen ini menjelaskan bagaimana kode disusun dan aturan yang harus diikuti saa
 | Validasi | Zod |
 | Ikon | lucide-react |
 | Password | bcryptjs |
-| Excel | exceljs (template + parsing import siswa) |
+| Excel | exceljs (template + parsing import siswa dan kurikulum) |
 | Deploy | Vercel + Neon |
 
 `next`, `react`, `react-dom`, dan `eslint-config-next` di-pin **eksak** di `package.json` (tanpa `^`) agar upgrade framework selalu disengaja. Paket lain memakai rentang semver dan boleh di-`npm update` selama masih di versi minor/patch.
@@ -100,6 +100,7 @@ app/
       generate/actions.ts
     kurikulum/page.tsx           JP mapel per kelas + pembagian guru
     kurikulum/actions.ts
+    kurikulum/template/route.ts  unduh template import kurikulum .xlsx
     kalender-akademik/page.tsx   event libur/ujian/kegiatan
     kalender-akademik/actions.ts
     rekap/absensi/page.tsx
@@ -154,6 +155,7 @@ lib/
   schedule-generator/engine.ts   engine generator murni (greedy + restart)
   schedule-generator/types.ts    tipe input/output generator
   excel/students.ts              template + parsing Excel import siswa (server-only)
+  excel/curriculum.ts            template + parsing Excel import kurikulum kelas (server-only)
   excel/attendance-recap.ts      builder workbook laporan analitik rekap absensi (server-only)
   excel/final-grades.ts          builder workbook daftar nilai akhir rapor dari snapshot (server-only)
   validators/                    schema Zod per domain (curriculum, schedule-generation, calendar, grading)
@@ -369,8 +371,17 @@ Ketentuan:
 - Batasi tipe file, ukuran, dan jumlah baris sebelum parsing.
 - Validasi seluruh baris terlebih dahulu; jika ada baris error, batalkan import sebelum memanggil data-access.
 - Import siswa dapat sekaligus membuat enrollment bila kolom Kelas diisi; nama kelas divalidasi terhadap kelas pada tahun ajaran terpilih.
+- Import kurikulum mencocokkan nama kelas pada tahun ajaran terpilih dan kode mapel aktif; mapel baru tidak dibuat otomatis. Baris duplikat kelas+mapel dijumlahkan JP-nya, lalu insert/update `class_subjects` dan audit dijalankan dalam satu transaksi.
 - Insert siswa, insert/reactivate enrollment, dan audit dijalankan dalam satu transaksi `getDbPool()`.
 - Unduh template memakai route handler terpisah dan tetap memeriksa permission.
+
+### Nonaktif dan Hapus
+
+- **Nonaktifkan** = set `is_active = false`; jangan set `deleted_at`. Data tetap bisa diaktifkan kembali dan muncul pada filter Nonaktif.
+- **Hapus** = hard delete dengan guard relasi. Jika relasi ditemukan, lempar `ConflictError` dengan saran Nonaktifkan.
+- Jangan pernah menambah hard delete untuk jurnal, absensi, atau nilai final.
+- Semua aksi aktivasi/nonaktivasi/hapus menulis audit (`*.activate`, `*.deactivate`, `*.delete`) dalam transaksi yang sama.
+- Pola implementasi ada di `data-access/master.ts` (master) dan `data-access/grading.ts` (kategori/skema nilai).
 
 ### Format state
 
@@ -452,6 +463,8 @@ Aksi minimal yang dicatat:
 - `assessment.create`, `assessment.update`, `assessment.delete`
 - `grade_entries.save`
 - `nilai.finalize`, `nilai.lock`, `nilai.unlock`
+- `academic_year.delete`, `semester.delete`, `department.*`, `class.*`, `subject.*`, `teacher.delete`, `student.delete`, `enrollment.delete`
+- `assessment_category.activate/deactivate/delete`, `grading_scheme.delete`
 
 Audit ditulis dalam transaksi yang sama dengan mutasi agar konsisten.
 

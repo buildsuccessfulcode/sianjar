@@ -1,6 +1,6 @@
 # Implementation Status — SiJAR
 
-Terakhir diperbarui: 2026-11-27.
+Terakhir diperbarui: 2026-11-30.
 
 Dokumen ini mencatat apa yang sudah diimplementasikan, apa yang belum, dan batasan yang diketahui. Perbarui setiap menyelesaikan milestone.
 
@@ -18,13 +18,14 @@ Dokumen ini mencatat apa yang sudah diimplementasikan, apa yang belum, dan batas
 | Schema database + migration | ✅ | 28 tabel, enum, index, partial unique index |
 | Seed data pilot | ✅ | Excel 2026/2027: 18 guru, 6 kelas, 26 mapel, 109 blok jadwal, siswa dummy |
 | Master data CRUD | ✅ | Tahun ajaran, semester, jurusan, kelas, mapel, guru, siswa |
+| Nonaktifkan & hapus permanen | ✅ | Nonaktif reversibel untuk master; hapus permanen dengan guard relasi + audit; jurnal/absensi/nilai final tidak dihapus |
 | Reset password guru | ✅ | Admin reset ke `test1234` dari daftar guru, dengan konfirmasi + audit |
 | Enrollment manual | ✅ | Create satuan/massal, edit kelas/status, pindah kelas massal, ubah status massal, reaktivasi, validasi tahun kelas |
 | Mapping guru–mapel | ✅ | Tambah/hapus mapping + mapping massal satu guru banyak mapel |
 | Jadwal CRUD + validasi bentrok | ✅ | Overlap guru/kelas, mapping mapel, ownership |
 | Susunan jam & istirahat | ✅ | `time_slots` per hari: LESSON/BREAK/PRAYER, hari aktif per semester |
 | Hari aktif per semester | ✅ | `semester_days` 7 baris, default Senin–Jumat, toggle dengan proteksi jadwal |
-| Kurikulum kelas | ✅ | `class_subjects` (JP mapel per kelas) + `teaching_assignments` (pembagian JP guru), tambah mapel massal via checklist, validasi total |
+| Kurikulum kelas | ✅ | `class_subjects` (JP mapel per kelas) + `teaching_assignments` (pembagian JP guru), tambah mapel massal via checklist, import Excel massal per tahun ajaran, validasi total |
 | Generator jadwal | ✅ | Readiness, engine greedy + randomized restart, draft `schedule_runs`, pratinjau/commit/cancel |
 | Kalender akademik | ✅ | `semester_calendar_events` rentang tanggal, validasi overlap, state libur di dashboard & monitoring |
 | Penilaian siswa | ✅ P0 | Kategori asesmen bermode wajib, skema bobot per semester + mapel, asesmen formatif/sumatif dengan filter kategori, grid nilai, rekap komponen, finalisasi snapshot, lock/unlock, audit, unduh nilai akhir `.xlsx` setelah `FINAL`/`LOCKED` |
@@ -47,6 +48,7 @@ Dokumen ini mencatat apa yang sudah diimplementasikan, apa yang belum, dan batas
 | Grouping daftar | ✅ | Jadwal per hari, jurnal per tanggal, rekap per kelas, jam per jenis |
 | Bulk aksi | ✅ | Enrollment massal + ubah status massal; mapping mapel massal; status aktif/nonaktif siswa massal |
 | Import Excel siswa | ✅ P1 | Template `.xlsx` + kolom Kelas opsional, import siswa + enrollment transaksional, validasi baris, audit |
+| Import Excel kurikulum | ✅ | Template `.xlsx` (Kelas, Kode Mapel, Nama Mapel, JP), cocokkan kelas tahun terpilih + kode mapel aktif, duplikat dijumlahkan, upsert `class_subjects` transaksional dengan proteksi JP guru, audit, unduh template ber-permission |
 | Override promosi per siswa | ❌ P1 | Mapping per kelas; backend mendukung status per enrollment |
 | Edit jurnal window 7 hari | ❌ P1 | Saat ini tanpa batas |
 
@@ -86,9 +88,12 @@ Dokumen ini mencatat apa yang sudah diimplementasikan, apa yang belum, dan batas
 - `lib/db.ts` — lazy HTTP dan Pool.
 - `lib/audit.ts` — helper audit.
 - `lib/excel/students.ts` — template dan parser import siswa `.xlsx`.
+- `lib/excel/curriculum.ts` — template dan parser import kurikulum kelas `.xlsx`.
+- `db/seed-data/kurikulum-2026-2027.ts` — data normalisasi JP mapel 2026/2027 (hasil olah `JUMLAH MAPEL.xlsx`).
 - `lib/excel/attendance-recap.ts` — builder workbook laporan analitik rekap absensi (ringkasan, per kelas, per mapel, kelas–mapel, detail siswa, siswa–mapel, metodologi).
 - `lib/excel/final-grades.ts` — builder workbook daftar nilai akhir rapor dari snapshot `final_grades`.
 - `app/(app)/admin/siswa/template/route.ts` — unduh template import siswa.
+- `app/(app)/kurikulum/template/route.ts` — unduh template import kurikulum.
 - `app/(app)/rekap/absensi/export/route.ts` — unduh laporan rekap absensi `.xlsx`.
 - `app/(app)/nilai/[classId]/[subjectId]/export/route.ts` — unduh nilai akhir `.xlsx` (hanya `FINAL`/`LOCKED`).
 
@@ -121,7 +126,9 @@ Dokumen ini mencatat apa yang sudah diimplementasikan, apa yang belum, dan batas
 - `lib/schedule-generator/engine.ts` — engine murni: greedy, penalty, randomized restart, merge blok berurutan.
 - `lib/schedule-generator/types.ts` — tipe input/output generator.
 - `components/domain/bulk-class-subjects-form.tsx` — checklist mapel + JP per baris untuk tambah massal.
-- `app/(app)/kurikulum/*` — halaman + action JP mapel (satuan & massal) & pembagian guru.
+- `app/(app)/kurikulum/*` — halaman + action JP mapel (satuan & massal), import Excel, & pembagian guru.
+- `app/(app)/kurikulum/template/route.ts` — unduh template import kurikulum `.xlsx`.
+- `scripts/export-kurikulum-import.ts` & `scripts/import-kurikulum.ts` — generator file import dan eksekusi import data 2026/2027.
 - `app/(app)/jadwal/generate/*` — halaman + action readiness, pratinjau, commit/cancel.
 - `app/(app)/kalender-akademik/*` — halaman + action event kalender dan aksi cepat tandai libur.
 - `app/(app)/nilai/*` — daftar nilai, detail asesmen, grid input, skema, kategori, action finalisasi/lock.
@@ -142,6 +149,7 @@ Dokumen ini mencatat apa yang sudah diimplementasikan, apa yang belum, dan batas
 | `/jadwal/jam` | Admin, Waka (`manage:jadwal`) |
 | `/jadwal/generate` | Admin, Waka (`manage:jadwal`) |
 | `/kurikulum` | Admin, Waka (`manage:kurikulum`) |
+| `/kurikulum/template` | Admin, Waka (`manage:kurikulum`) |
 | `/kalender-akademik` | Admin, Waka (`manage:kalender_akademik`) |
 | `/jurnal` | semua (guru: milik sendiri) |
 | `/jurnal/isi/[scheduleId]` | guru pemilik atau Admin |
@@ -233,12 +241,12 @@ Seed sudah dijalankan pada database yang terhubung. Sebelum pilot, uji:
 3. **Metrik kehadiran**: `attendance_records` hanya menyimpan ketidakhadiran. Kehadiran dihitung sebagai sesi × siswa aktif dikurangi ketidakhadiran, memakai enrollment saat laporan dibuat; siswa yang pindah/keluar di tengah periode dapat membuat angka sedikit berbeda dari kondisi historis.
 4. **Validasi bentrok**: dilakukan di application layer, bukan exclusion constraint PostgreSQL. Untuk konkurensi tinggi, pertimbangkan constraint `btree_gist` atau advisory lock.
 5. **Session**: JWT tidak dicek ulang ke DB setiap request. Menonaktifkan user mencegah login baru, tetapi session lama tetap valid sampai 7 hari.
-6. **Import guru** belum ada; import siswa sudah tersedia dalam format Excel.
+6. **Import guru** belum ada; import siswa dan kurikulum sudah tersedia dalam format Excel.
 7. **Testing otomatis** belum ada. Verifikasi saat ini typecheck, lint, build, dan uji manual.
 8. **Notifikasi** hanya banner dashboard; belum ada notifikasi in-app persisten.
 9. **UI primitives** lokal, bukan paket shadcn/ui/Radix. Dialog memakai `window.confirm`.
 10. **Timezone**: tanggal hari ini memakai `Asia/Jakarta`; server dan DB harus konsisten menggunakan date string.
-11. **Filter status master data**: aksi nonaktifkan guru/siswa mengubah `is_active` tanpa soft delete, sehingga baris tetap muncul pada filter Nonaktif. Baris lama yang sudah soft-deleted tetap dapat muncul pada filter Nonaktif dan dapat diaktifkan kembali melalui edit atau aksi massal siswa.
+11. **Filter status master data**: aksi nonaktifkan master (jurusan, kelas, mapel, kategori) kini hanya mengubah `is_active`, sehingga baris tetap muncul pada filter Nonaktif dan dapat diaktifkan kembali. Baris lama yang sudah terlanjur soft-deleted sebelum perubahan ini tetap tersembunyi (tidak ada filter Arsip/Pulihkan); perlu script restore bila ingin memunculkannya.
 12. **Susunan jam**: sudah per hari; belum ada pola per pekan (mis. pekan ujian) atau penyalinan jam ke seluruh hari sekaligus selain per hari.
 13. **Kalender**: menampilkan jadwal per hari, belum menampilkan status jurnal per tanggal. Status jurnal tetap dilihat di dashboard/jurnal.
 14. **Generator**: heuristik greedy + restart, bukan solusi optimal. Belum mendukung ketersediaan/preferensi guru, ruang, double-period khusus, atau menimpa jadwal lama yang belum berjurnal.
@@ -263,12 +271,13 @@ Seed sudah dijalankan pada database yang terhubung. Sebelum pilot, uji:
 3. Tambah window edit jurnal 7 hari (P1).
 4. Tambah import Excel guru (P1).
 5. Tambah unit test untuk `lib/date.ts`, `lib/pagination.ts`, `lib/permissions.ts`, dan `data-access/promotions.ts`.
-6. Pertimbangkan audit log untuk perubahan master data penting.
-7. Tambah tampilan kalender berbasis tanggal (minggu tertentu + status jurnal) dan penanda libur pada kalender jadwal.
-8. Tambah seleksi massal lintas halaman dan export hasil filter pada tabel master.
-9. Tambah unit test untuk `lib/schedule-generator/engine.ts` dan data-access kurikulum/kalender.
-10. Tambah unit test rumus penilaian (`lib/grading/calculate.ts`) untuk bobot, komponen kosong, kebijakan absensi, dan pembulatan.
-11. Tambah halaman rapor siswa/kelas + predikat/deskripsi + export PDF/Excel.
-12. Tambah import nilai, rekap semua mapel per kelas untuk wali kelas, dan dukungan guru tim (co-teaching) bila dibutuhkan.
-13. Evaluasi remedial otomatis dan integrasi nilai ke promosi/kelulusan setelah kebijakan sekolah final.
+6. Perluas audit ke perubahan master data lain yang belum tercakup.
+7. Tambah filter **Arsip** + **Pulihkan** untuk data yang sudah terlanjur soft-deleted sebelum kebijakan Nonaktif baru.
+8. Tambah tampilan kalender berbasis tanggal (minggu tertentu + status jurnal) dan penanda libur pada kalender jadwal.
+9. Tambah seleksi massal lintas halaman dan export hasil filter pada tabel master.
+10. Tambah unit test untuk `lib/schedule-generator/engine.ts` dan data-access kurikulum/kalender.
+11. Tambah unit test rumus penilaian (`lib/grading/calculate.ts`) untuk bobot, komponen kosong, kebijakan absensi, dan pembulatan.
+12. Tambah halaman rapor siswa/kelas + predikat/deskripsi + export PDF/Excel.
+13. Tambah import nilai, rekap semua mapel per kelas untuk wali kelas, dan dukungan guru tim (co-teaching) bila dibutuhkan.
+14. Evaluasi remedial otomatis dan integrasi nilai ke promosi/kelulusan setelah kebijakan sekolah final.
 

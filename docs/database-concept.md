@@ -757,6 +757,34 @@ Nilai formatif/sumatif = rata-rata berbobot `(score / max_score × 100)` per mod
 - [x] Finalisasi diblokir jika komponen berbobot belum lengkap.
 - [x] `final_grades` adalah snapshot; perubahan skema/asesmen tidak mengubah rapor final tanpa unlock.
 - [x] Lock/unlock nilai dicatat di audit; unlock hanya Admin.
+- [x] Nonaktifkan master hanya mengubah `is_active`; data tetap dapat diaktifkan kembali.
+- [x] Hapus permanen master memakai guard relasi; data yang masih dipakai ditolak.
+- [x] Jurnal, absensi, dan nilai final tidak memiliki hard delete.
+
+---
+
+## 8.1 Kebijakan Nonaktif dan Hapus
+
+Dua aksi berbeda dan tidak boleh dicampur:
+
+- **Nonaktifkan**: `is_active = false`, `deleted_at` tetap `NULL`. Baris muncul pada filter Nonaktif dan dapat diaktifkan kembali.
+- **Hapus permanen**: `DELETE` fisik, hanya jika tidak ada relasi. Bila ada relasi, server mengembalikan `ConflictError` dengan saran Nonaktifkan.
+
+Guard relasi utama (dicek di `data-access/master.ts` dan `data-access/grading.ts`):
+
+| Entitas | Relasi yang memblokir hapus |
+|---|---|
+| Tahun ajaran | semester, kelas, aturan promosi, batch promosi |
+| Semester | jadwal, susunan jam, draft generator, skema nilai, asesmen, event kalender, nilai final |
+| Jurusan | kelas |
+| Kelas | enrollment, jadwal, kurikulum, asesmen, nilai final, aturan promosi |
+| Mapel | kurikulum, jadwal, asesmen, skema nilai, nilai final |
+| Guru | jadwal, jurnal, pembagian JP, asesmen, skema nilai, nilai final, draft generator, event kalender, audit log, wali kelas, batch promosi |
+| Siswa | enrollment, absensi, nilai, nilai final |
+| Kategori nilai | asesmen |
+| Skema nilai | nilai final |
+
+Semua aksi `*.activate`, `*.deactivate`, dan `*.delete` dicatat di `audit_logs`. Enrollment tetap memakai soft delete (mengeluarkan siswa dari kelas) dengan audit; tidak ada hard delete pada data transaksi.
 
 ---
 

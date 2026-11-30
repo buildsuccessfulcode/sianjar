@@ -377,6 +377,182 @@ export async function deleteClassSubject(id: string, actorId: string) {
   });
 }
 
+export type ClassSubjectImportEntry = {
+  classId: string;
+  subjectId: string;
+  weeklyPeriods: number;
+};
+
+export type ClassSubjectImportResult = {
+  created: number;
+  updated: number;
+  unchanged: number;
+  totalEntries: number;
+  classCount: number;
+};
+
+export async function importClassSubjects(
+  input: {
+    academicYearId: string;
+    entries: ClassSubjectImportEntry[];
+  },
+  actorId: string,
+): Promise<ClassSubjectImportResult> {
+  const merged = new Map<
+    string,
+    { classId: string; subjectId: string; weeklyPeriods: number }
+  >();
+  for (const entry of input.entries) {
+    const key = `${entry.classId}|${entry.subjectId}`;
+    const current = merged.get(key);
+    if (current) current.weeklyPeriods += entry.weeklyPeriods;
+    else merged.set(key, { ...entry });
+  }
+  const entries = [...merged.values()];
+  if (entries.length === 0) {
+    throw new ValidationError("Tidak ada baris kurikulum untuk diimpor.");
+  }
+  if (entries.some((entry) => entry.weeklyPeriods > 40)) {
+    throw new ValidationError(
+      "Total JP hasil penggabungan baris melebihi 40 JP per mapel.",
+    );
+  }
+
+  const classIds = [...new Set(entries.map((entry) => entry.classId))];
+  const subjectIds = [...new Set(entries.map((entry) => entry.subjectId))];
+
+  const db = getDbPool();
+  return db.transaction(async (tx) => {
+    const validClasses = await tx
+      .select({ id: classes.id })
+      .from(classes)
+      .where(
+        and(
+          inArray(classes.id, classIds),
+          eq(classes.academicYearId, input.academicYearId),
+          eq(classes.isActive, true),
+          isNull(classes.deletedAt),
+        ),
+      );
+    if (validClasses.length !== classIds.length) {
+      throw new ValidationError(
+        "Ada kelas yang tidak ditemukan atau bukan bagian dari tahun ajaran ini.",
+      );
+    }
+
+    const validSubjects = await tx
+      .select({ id: subjects.id })
+      .from(subjects)
+      .where(
+        and(
+          inArray(subjects.id, subjectIds),
+          eq(subjects.isActive, true),
+          isNull(subjects.deletedAt),
+        ),
+      );
+    if (validSubjects.length !== subjectIds.length) {
+      throw new ValidationError(
+        "Ada mapel yang tidak ditemukan atau sedang tidak aktif.",
+      );
+    }
+
+    const existingRows = await tx
+      .select({
+        id: classSubjects.id,
+        classId: classSubjects.classId,
+        subjectId: classSubjects.subjectId,
+        weeklyPeriods: classSubjects.weeklyPeriods,
+      })
+      .from(classSubjects)
+      .where(
+        and(
+          inArray(classSubjects.classId, classIds),
+          inArray(classSubjects.subjectId, subjectIds),
+        ),
+      );
+    const existingByKey = new Map(
+      existingRows.map((row) => [`${row.classId}|${row.subjectId}`, row]),
+    );
+
+    const existingIds = existingRows.map((row) => row.id);
+    const assignedRows =
+      existingIds.length > 0
+        ? await tx
+            .select({
+              classSubjectId: teachingAssignments.classSubjectId,
+              total: sum(teachingAssignments.weeklyPeriods),
+            })
+            .from(teachingAssignments)
+            .where(inArray(teachingAssignments.classSubjectId, existingIds))
+            .groupBy(teachingAssignments.classSubjectId)
+        : [];
+    const assignedByClassSubject = new Map(
+      assignedRows.map((row) => [
+        row.classSubjectId,
+        Number(row.total ?? 0),
+      ]),
+    );
+
+    let created = 0;
+    let updated = 0;
+    let unchanged = 0;
+
+    for (const entry of entries) {
+      const existing = existingByKey.get(
+        `${entry.classId}|${entry.subjectId}`,
+      );
+      if (!existing) {
+        await tx.insert(classSubjects).values({
+          classId: entry.classId,
+          subjectId: entry.subjectId,
+          weeklyPeriods: entry.weeklyPeriods,
+        });
+        created += 1;
+        continue;
+      }
+
+      const assigned = assignedByClassSubject.get(existing.id) ?? 0;
+      if (entry.weeklyPeriods < assigned) {
+        throw new ValidationError(
+          `JP mapel tidak boleh lebih kecil dari total JP guru (${assigned}). Periksa pembagian guru sebelum import.`,
+        );
+      }
+      if (entry.weeklyPeriods === existing.weeklyPeriods) {
+        unchanged += 1;
+        continue;
+      }
+
+      await tx
+        .update(classSubjects)
+        .set({ weeklyPeriods: entry.weeklyPeriods, updatedAt: new Date() })
+        .where(eq(classSubjects.id, existing.id));
+      updated += 1;
+    }
+
+    await writeAudit(tx, {
+      actorId,
+      action: "class_subject.import",
+      entityType: "class_subject",
+      payload: {
+        academicYearId: input.academicYearId,
+        created,
+        updated,
+        unchanged,
+        totalEntries: entries.length,
+        classCount: classIds.length,
+      },
+    });
+
+    return {
+      created,
+      updated,
+      unchanged,
+      totalEntries: entries.length,
+      classCount: classIds.length,
+    };
+  });
+}
+
 export async function setTeachingAssignments(
   input: TeachingAssignmentsInput,
   actorId: string,

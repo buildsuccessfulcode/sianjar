@@ -34,6 +34,7 @@ import {
 import { classLabel } from "@/lib/utils";
 import {
   bulkSetStudentStatus,
+  deleteStudent,
   importStudentsAction,
   saveStudent,
   setStudentStatus,
@@ -282,6 +283,7 @@ export default async function StudentPage({
           dir={dir}
           saveAction={saveStudent}
           statusAction={setStudentStatus}
+          deleteAction={deleteStudent}
           bulkAction={bulkSetStudentStatus}
         />
         <Pagination

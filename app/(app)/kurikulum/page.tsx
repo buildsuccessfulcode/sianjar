@@ -4,17 +4,19 @@ import {
   BookOpenCheck,
   CalendarClock,
   CheckCircle2,
+  Download,
   Pencil,
   Plus,
   Trash2,
   TriangleAlert,
+  Upload,
   Users,
 } from "lucide-react";
 
 import { BulkClassSubjectsForm } from "@/components/domain/bulk-class-subjects-form";
 import { Alert } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import {
   Card,
   CardContent,
@@ -54,6 +56,7 @@ import { requirePagePermission } from "@/lib/dal";
 import { buildListHref } from "@/lib/pagination";
 import { classLabel } from "@/lib/utils";
 import {
+  importCurriculum,
   removeClassSubject,
   saveClassSubject,
   saveClassSubjectsBulk,
@@ -148,27 +151,92 @@ export default async function CurriculumPage({
         title="Kurikulum Kelas"
         description="Tentukan JP mingguan tiap mapel per kelas dan bagi JP tersebut ke guru pengampu."
         actions={
-          selectedClass && availableSubjects.length > 0 ? (
-            <ModalForm
-              action={saveClassSubjectsBulk}
-              returnTo={returnTo}
-              triggerLabel="Tambah Mapel"
-              triggerIcon={<Plus className="h-4 w-4" />}
-              title="Tambah Mapel Kelas"
-              description="Centang beberapa mapel sekaligus, lalu atur JP per minggu untuk masing-masing."
-              submitLabel="Tambah Mapel"
-              pendingText="Menambahkan..."
-              size="lg"
-            >
-              <BulkClassSubjectsForm
-                classId={selectedClass.id}
-                subjects={availableSubjects.map((subject) => ({
-                  id: subject.id,
-                  code: subject.code,
-                  name: subject.name,
-                }))}
-              />
-            </ModalForm>
+          selectedYear ? (
+            <div className="flex flex-wrap items-center gap-2">
+              <ModalForm
+                action={importCurriculum}
+                triggerLabel="Import Excel"
+                triggerIcon={<Upload className="h-4 w-4" />}
+                triggerVariant="secondary"
+                title="Import Kurikulum dari Excel"
+                description={`Impor JP mapel untuk semua kelas pada tahun ajaran ${selectedYear.name}.`}
+                submitLabel="Import Kurikulum"
+                pendingText="Mengimpor..."
+                size="lg"
+              >
+                <input
+                  type="hidden"
+                  name="academicYearId"
+                  value={selectedYear.id}
+                />
+                <div className="space-y-3 rounded-lg border border-slate-200 bg-slate-50 p-4 text-sm text-slate-600">
+                  <p>
+                    Unduh template, isi sheet{" "}
+                    <span className="font-medium text-slate-900">
+                      Kurikulum
+                    </span>
+                    , lalu unggah kembali file{" "}
+                    <span className="font-medium text-slate-900">.xlsx</span>.
+                  </p>
+                  <a
+                    href={`/kurikulum/template?year=${selectedYear.id}`}
+                    className={buttonVariants({
+                      variant: "secondary",
+                      size: "sm",
+                    })}
+                  >
+                    <Download className="h-4 w-4" />
+                    Unduh Template Excel
+                  </a>
+                  <p className="text-xs text-slate-500">
+                    Gunakan kode mapel yang sudah ada. Baris dengan kelas dan
+                    mapel yang sama akan dijumlahkan. Mapel yang sudah ada
+                    diperbarui JP-nya.
+                  </p>
+                  {classes.length > 0 ? (
+                    <p className="text-xs text-slate-500">
+                      Kelas tersedia: {classes.map(classLabel).join(", ")}.
+                    </p>
+                  ) : null}
+                </div>
+                <Field
+                  label="File Excel"
+                  htmlFor="file"
+                  required
+                  hint="Format .xlsx, maksimal 5 MB dan 2000 baris."
+                >
+                  <Input
+                    id="file"
+                    name="file"
+                    type="file"
+                    accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+                    required
+                  />
+                </Field>
+              </ModalForm>
+              {selectedClass && availableSubjects.length > 0 ? (
+                <ModalForm
+                  action={saveClassSubjectsBulk}
+                  returnTo={returnTo}
+                  triggerLabel="Tambah Mapel"
+                  triggerIcon={<Plus className="h-4 w-4" />}
+                  title="Tambah Mapel Kelas"
+                  description="Centang beberapa mapel sekaligus, lalu atur JP per minggu untuk masing-masing."
+                  submitLabel="Tambah Mapel"
+                  pendingText="Menambahkan..."
+                  size="lg"
+                >
+                  <BulkClassSubjectsForm
+                    classId={selectedClass.id}
+                    subjects={availableSubjects.map((subject) => ({
+                      id: subject.id,
+                      code: subject.code,
+                      name: subject.name,
+                    }))}
+                  />
+                </ModalForm>
+              ) : null}
+            </div>
           ) : null
         }
       />

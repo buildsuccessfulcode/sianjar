@@ -200,8 +200,8 @@ export async function bulkUpdateEnrollmentStatus(formData: FormData) {
 
 export async function removeEnrollment(formData: FormData) {
   try {
-    await assertPermission("manage:master_data");
-    await deleteEnrollment(String(formData.get("id")));
+    const user = await assertPermission("manage:master_data");
+    await deleteEnrollment(String(formData.get("id")), user.id);
   } catch (error) {
     redirect(target(formData, errorMessage(error)));
   }

@@ -5,7 +5,8 @@ import { redirect } from "next/navigation";
 
 import {
   createDepartment,
-  softDeleteDepartment,
+  deleteDepartment as deleteDepartmentRecord,
+  setDepartmentActive,
   updateDepartment,
 } from "@/data-access/master";
 import { assertPermission } from "@/lib/dal";
@@ -51,15 +52,34 @@ export async function saveDepartment(
   );
 }
 
-export async function deleteDepartment(formData: FormData) {
+export async function setDepartmentStatus(formData: FormData) {
+  const isActive = formData.get("isActive") === "true";
   try {
-    await assertPermission("manage:master_data");
-    await softDeleteDepartment(String(formData.get("id")));
+    const user = await assertPermission("manage:master_data");
+    await setDepartmentActive(String(formData.get("id")), isActive, user.id);
   } catch (error) {
     redirect(redirectWithFlash(formData, PATH, "error", errorMessage(error)));
   }
   revalidatePath(PATH);
   redirect(
-    redirectWithFlash(formData, PATH, "success", "Jurusan dinonaktifkan."),
+    redirectWithFlash(
+      formData,
+      PATH,
+      "success",
+      `Jurusan ${isActive ? "diaktifkan" : "dinonaktifkan"}.`,
+    ),
+  );
+}
+
+export async function deleteDepartment(formData: FormData) {
+  try {
+    const user = await assertPermission("manage:master_data");
+    await deleteDepartmentRecord(String(formData.get("id")), user.id);
+  } catch (error) {
+    redirect(redirectWithFlash(formData, PATH, "error", errorMessage(error)));
+  }
+  revalidatePath(PATH);
+  redirect(
+    redirectWithFlash(formData, PATH, "success", "Jurusan dihapus permanen."),
   );
 }

@@ -105,6 +105,7 @@ export function StudentTable({
   dir,
   saveAction,
   statusAction,
+  deleteAction,
   bulkAction,
 }: {
   rows: StudentTableRow[];
@@ -115,6 +116,7 @@ export function StudentTable({
   dir: SortDirection;
   saveAction: ActionStateFn;
   statusAction: FormActionFn;
+  deleteAction: FormActionFn;
   bulkAction: FormActionFn;
 }) {
   const [selected, setSelected] = useState<Set<string>>(new Set());
@@ -316,6 +318,18 @@ export function StudentTable({
                       }
                     >
                       {student.isActive ? "Nonaktifkan" : "Aktifkan"}
+                    </ConfirmSubmit>
+                  </form>
+                  <form action={deleteAction}>
+                    <input type="hidden" name="id" value={student.id} />
+                    <input type="hidden" name="returnTo" value={returnTo} />
+                    <ConfirmSubmit
+                      variant="ghost"
+                      size="sm"
+                      className="text-red-600 hover:bg-red-50 hover:text-red-700"
+                      message={`Hapus permanen siswa ${student.name}? Hanya berhasil jika belum punya enrollment, absensi, atau nilai.`}
+                    >
+                      Hapus
                     </ConfirmSubmit>
                   </form>
                 </div>

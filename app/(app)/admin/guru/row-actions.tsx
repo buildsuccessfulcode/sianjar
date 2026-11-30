@@ -4,6 +4,7 @@ import {
   Ellipsis,
   KeyRound,
   Pencil,
+  Trash2,
   UserCheck,
   UserX,
 } from "lucide-react";
@@ -20,6 +21,7 @@ import { Modal } from "@/components/ui/modal";
 import { SubmitButton } from "@/components/ui/submit-button";
 import { cn } from "@/lib/utils";
 import {
+  deleteTeacher,
   resetTeacherPassword,
   saveTeacher,
   setTeacherStatus,
@@ -44,11 +46,12 @@ export function TeacherRowActions({
   const [editOpen, setEditOpen] = useState(false);
   const [resetOpen, setResetOpen] = useState(false);
   const [statusOpen, setStatusOpen] = useState(false);
+  const [deleteOpen, setDeleteOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
   const buttonRef = useRef<HTMLSpanElement>(null);
 
   const MENU_WIDTH = 192;
-  const MENU_HEIGHT = 136;
+  const MENU_HEIGHT = 184;
 
   const toggleMenu = () => {
     if (menuOpen) {
@@ -168,6 +171,18 @@ export function TeacherRowActions({
             )}
             {teacher.isActive ? "Nonaktifkan" : "Aktifkan"}
           </button>
+          <button
+            type="button"
+            role="menuitem"
+            onClick={() => {
+              setMenuOpen(false);
+              setDeleteOpen(true);
+            }}
+            className={cn(menuItemClass, "text-red-600 hover:bg-red-50")}
+          >
+            <Trash2 className="h-4 w-4" />
+            Hapus
+          </button>
         </div>
       ) : null}
 
@@ -244,6 +259,31 @@ export function TeacherRowActions({
               pendingText="Memproses..."
             >
               {teacher.isActive ? "Nonaktifkan" : "Aktifkan"}
+            </SubmitButton>
+          </div>
+        </form>
+      </Modal>
+
+      <Modal
+        open={deleteOpen}
+        onClose={() => setDeleteOpen(false)}
+        title="Hapus Guru"
+        description={`Hapus permanen guru ${teacher.name}? Tindakan ini tidak dapat dibatalkan. Hanya berhasil jika guru belum punya jadwal, jurnal, asesmen, atau riwayat lain.`}
+        size="sm"
+      >
+        <form action={deleteTeacher} className="space-y-4">
+          <input type="hidden" name="id" value={teacher.id} />
+          <input type="hidden" name="returnTo" value={returnTo} />
+          <div className="flex flex-wrap justify-end gap-2">
+            <Button
+              type="button"
+              variant="secondary"
+              onClick={() => setDeleteOpen(false)}
+            >
+              Batal
+            </Button>
+            <SubmitButton variant="danger" pendingText="Menghapus...">
+              Hapus Permanen
             </SubmitButton>
           </div>
         </form>

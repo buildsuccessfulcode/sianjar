@@ -8,7 +8,8 @@ import {
   activateSemester,
   createAcademicYear,
   createSemester,
-  softDeleteAcademicYear,
+  deleteAcademicYear,
+  deleteSemester,
   updateAcademicYear,
   updateSemester,
 } from "@/data-access/master";
@@ -130,11 +131,26 @@ export async function activateSemesterAction(formData: FormData) {
 
 export async function deleteYear(formData: FormData) {
   try {
-    await assertPermission("manage:master_data");
-    await softDeleteAcademicYear(String(formData.get("id")));
+    const user = await assertPermission("manage:master_data");
+    await deleteAcademicYear(String(formData.get("id")), user.id);
   } catch (error) {
     redirect(redirectWithFlash(formData, PATH, "error", errorMessage(error)));
   }
   revalidate();
-  redirect(redirectWithFlash(formData, PATH, "success", "Tahun ajaran dihapus."));
+  redirect(
+    redirectWithFlash(formData, PATH, "success", "Tahun ajaran dihapus permanen."),
+  );
+}
+
+export async function deleteSemesterAction(formData: FormData) {
+  try {
+    const user = await assertPermission("manage:master_data");
+    await deleteSemester(String(formData.get("id")), user.id);
+  } catch (error) {
+    redirect(redirectWithFlash(formData, PATH, "error", errorMessage(error)));
+  }
+  revalidate();
+  redirect(
+    redirectWithFlash(formData, PATH, "success", "Semester dihapus permanen."),
+  );
 }

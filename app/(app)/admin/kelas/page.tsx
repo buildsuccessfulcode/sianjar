@@ -35,7 +35,7 @@ import {
   resolveSort,
 } from "@/lib/pagination";
 import { classLabel } from "@/lib/utils";
-import { deleteClass, saveClass } from "./actions";
+import { deleteClass, saveClass, setClassStatus } from "./actions";
 
 export const metadata: Metadata = { title: "Kelas" };
 export const dynamic = "force-dynamic";
@@ -378,6 +378,31 @@ export default async function ClassPage({
                         teachers={teachers}
                       />
                     </ModalForm>
+                    <form action={setClassStatus}>
+                      <input type="hidden" name="id" value={row.id} />
+                      <input type="hidden" name="returnTo" value={returnTo} />
+                      <input
+                        type="hidden"
+                        name="isActive"
+                        value={row.isActive ? "false" : "true"}
+                      />
+                      <ConfirmSubmit
+                        variant="ghost"
+                        size="sm"
+                        className={
+                          row.isActive
+                            ? "text-red-600 hover:bg-red-50 hover:text-red-700"
+                            : "text-emerald-600 hover:bg-emerald-50 hover:text-emerald-700"
+                        }
+                        message={
+                          row.isActive
+                            ? `Nonaktifkan kelas ${classLabel(row)}? Kelas dapat diaktifkan kembali.`
+                            : `Aktifkan kembali kelas ${classLabel(row)}?`
+                        }
+                      >
+                        {row.isActive ? "Nonaktifkan" : "Aktifkan"}
+                      </ConfirmSubmit>
+                    </form>
                     <form action={deleteClass}>
                       <input type="hidden" name="id" value={row.id} />
                       <input type="hidden" name="returnTo" value={returnTo} />
@@ -385,9 +410,9 @@ export default async function ClassPage({
                         variant="ghost"
                         size="sm"
                         className="text-red-600 hover:bg-red-50 hover:text-red-700"
-                        message={`Nonaktifkan kelas ${classLabel(row)}? Pastikan tidak ada jadwal atau enrollment aktif.`}
+                        message={`Hapus permanen kelas ${classLabel(row)}? Hanya berhasil jika belum punya enrollment, jadwal, kurikulum, asesmen, atau nilai.`}
                       >
-                        Nonaktifkan
+                        Hapus
                       </ConfirmSubmit>
                     </form>
                   </div>

@@ -7,12 +7,21 @@ import {
   createClassSubject,
   createClassSubjects,
   deleteClassSubject,
+  importClassSubjects,
   setTeachingAssignments,
   updateClassSubject,
 } from "@/data-access/curriculum";
+import { listClasses, listSubjects } from "@/data-access/master";
 import { assertPermission } from "@/lib/dal";
 import { errorMessage } from "@/lib/errors";
+import {
+  MAX_CURRICULUM_IMPORT_FILE_SIZE,
+  normalizeClassLabel,
+  normalizeSubjectCode,
+  parseCurriculumWorkbook,
+} from "@/lib/excel/curriculum";
 import { redirectWithFlash } from "@/lib/redirect";
+import { classLabel } from "@/lib/utils";
 import {
   classSubjectSchema,
   classSubjectsBulkSchema,
@@ -121,6 +130,147 @@ export async function saveClassSubjectsBulk(
     status: "success",
     message: `${parts.join(", ") || "Tidak ada perubahan"}.`,
   };
+}
+
+function formatRowErrors(
+  errors: { rowNumber: number; message: string }[],
+) {
+  const details = errors
+    .slice(0, 5)
+    .map((row) => `baris ${row.rowNumber}: ${row.message}`)
+    .join("; ");
+  const rest =
+    errors.length > 5 ? `; +${errors.length - 5} baris lainnya` : "";
+  return `${details}${rest}`;
+}
+
+export async function importCurriculum(
+  _state: ActionState,
+  formData: FormData,
+): Promise<ActionState> {
+  try {
+    const user = await assertPermission("manage:kurikulum");
+    const academicYearId = String(
+      formData.get("academicYearId") ?? "",
+    ).trim();
+    if (!academicYearId) {
+      return {
+        status: "error",
+        message: "Pilih tahun ajaran terlebih dahulu.",
+      };
+    }
+
+    const file = formData.get("file");
+    if (!(file instanceof File) || file.size === 0) {
+      return {
+        status: "error",
+        message: "Pilih file Excel terlebih dahulu.",
+      };
+    }
+    if (!/\.xlsx$/i.test(file.name)) {
+      return {
+        status: "error",
+        message: "Gunakan file .xlsx sesuai template import kurikulum.",
+      };
+    }
+    if (file.size > MAX_CURRICULUM_IMPORT_FILE_SIZE) {
+      return { status: "error", message: "Ukuran file maksimal 5 MB." };
+    }
+
+    const [classes, subjects] = await Promise.all([
+      listClasses(academicYearId),
+      listSubjects(),
+    ]);
+    const activeClasses = classes.filter((row) => row.isActive);
+    if (activeClasses.length === 0) {
+      return {
+        status: "error",
+        message: "Belum ada kelas aktif pada tahun ajaran tersebut.",
+      };
+    }
+
+    const parsed = await parseCurriculumWorkbook(
+      Buffer.from(await file.arrayBuffer()),
+    );
+    if (parsed.errors.length > 0) {
+      return {
+        status: "error",
+        message: `Import dibatalkan, ${parsed.errors.length} baris bermasalah (${formatRowErrors(parsed.errors)}).`,
+      };
+    }
+    if (parsed.rows.length === 0) {
+      return {
+        status: "error",
+        message:
+          "Tidak ada data kurikulum pada file. Isi sheet Kurikulum mulai baris 2.",
+      };
+    }
+
+    const classByLabel = new Map(
+      activeClasses.map((row) => [
+        normalizeClassLabel(classLabel(row)),
+        row,
+      ]),
+    );
+    const subjectByCode = new Map(
+      subjects
+        .filter((row) => row.isActive)
+        .map((row) => [normalizeSubjectCode(row.code), row]),
+    );
+
+    const entries: {
+      classId: string;
+      subjectId: string;
+      weeklyPeriods: number;
+    }[] = [];
+    const resolveErrors: { rowNumber: number; message: string }[] = [];
+    for (const row of parsed.rows) {
+      const classRow = classByLabel.get(
+        normalizeClassLabel(row.classLabel),
+      );
+      const subjectRow = subjectByCode.get(
+        normalizeSubjectCode(row.subjectCode),
+      );
+      if (!classRow) {
+        resolveErrors.push({
+          rowNumber: row.rowNumber,
+          message: `kelas "${row.classLabel}" tidak ditemukan pada tahun ajaran ini`,
+        });
+        continue;
+      }
+      if (!subjectRow) {
+        resolveErrors.push({
+          rowNumber: row.rowNumber,
+          message: `kode mapel "${row.subjectCode}" tidak ditemukan`,
+        });
+        continue;
+      }
+      entries.push({
+        classId: classRow.id,
+        subjectId: subjectRow.id,
+        weeklyPeriods: row.weeklyPeriods,
+      });
+    }
+
+    if (resolveErrors.length > 0) {
+      return {
+        status: "error",
+        message: `Import dibatalkan, ${resolveErrors.length} baris tidak cocok (${formatRowErrors(resolveErrors)}).`,
+      };
+    }
+
+    const result = await importClassSubjects(
+      { academicYearId, entries },
+      user.id,
+    );
+    revalidate();
+    return {
+      status: "success",
+      message: `Import kurikulum selesai: ${result.created} ditambahkan, ${result.updated} diperbarui, ${result.unchanged} tetap (${result.classCount} kelas, ${result.totalEntries} baris).`,
+    };
+  } catch (error) {
+    return { status: "error", message: errorMessage(error) };
+  }
 }
 
 export async function removeClassSubject(formData: FormData) {

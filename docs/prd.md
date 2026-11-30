@@ -2,9 +2,9 @@
 
 | Field | Value |
 |---|---|
-| Versi | 1.4 |
+| Versi | 1.5 |
 | Status | Aktif — menjadi acuan implementasi |
-| Tanggal | 2026-11-28 |
+| Tanggal | 2026-11-30 |
 | Nama produk | SiJAR — Sistem Informasi Akademik Sekolah |
 | Target pengguna | Satu sekolah (single-tenant), 1.500 siswa / 80 guru / 60 kelas |
 | Tech stack | Next.js 16 (App Router), React 19, Tailwind CSS 4, Auth.js v5, Drizzle ORM, Neon PostgreSQL |
@@ -204,8 +204,13 @@ Aplikasi dirancang untuk berjalan di stack gratis pada tahap pilot: Vercel Hobby
 
 **Sebagai** Admin, **saya ingin** CRUD tahun ajaran, semester, jurusan, kelas, mapel, guru, siswa, dan enrollment **agar** data dasar siap sebelum operasional.
 
-- Soft delete (`deleted_at`) untuk entitas yang punya relasi historis; data yang di-soft-delete tidak ditampilkan pada daftar operasional. Daftar menyediakan filter status aktif/nonaktif.
+- **Nonaktifkan** mengubah `is_active = false` tanpa menghapus data; baris nonaktif tetap tampil pada filter Nonaktif dan dapat diaktifkan kembali.
+- **Hapus** adalah hard delete dan hanya dijalankan bila data belum dipakai. Jika masih punya relasi, server menolak dengan pesan yang menyarankan Nonaktifkan.
+- Hapus permanen tersedia untuk tahun ajaran, semester, jurusan, kelas, mapel, guru, siswa, kategori nilai, dan skema nilai dengan guard relasi masing-masing.
+- Jurnal, absensi, dan nilai final tidak boleh dihapus permanen; koreksi dilakukan lewat edit/void terkontrol.
+- Soft delete (`deleted_at`) tetap dipakai untuk jadwal dan arsip transaksi; data yang di-soft-delete tidak ditampilkan pada daftar operasional.
 - Menonaktifkan guru/siswa mengubah `is_active` tanpa soft delete agar tetap dapat ditemukan lewat filter Nonaktif.
+- Setiap aktivasi, nonaktivasi, dan hapus permanen dicatat di `audit_logs`.
 - Master siswa mendukung aksi massal untuk mengaktifkan atau menonaktifkan beberapa siswa pada halaman aktif.
 - Admin dapat mereset password akun guru ke `test1234` dari daftar guru; aksi dikonfirmasi dan dicatat di audit log.
 - Master data yang sudah direferensikan tidak di-hard-delete.
@@ -267,6 +272,7 @@ Prioritas: **P0** wajib v1, **P1** nice-to-have, **P2** roadmap.
 - Mapping guru–mapel dapat ditambahkan massal (satu guru, banyak mapel) dengan melewati mapping yang sudah ada.
 - Enrollment melalui promosi untuk kenaikan tahun ajaran.
 - Semua tabel master memiliki `created_at`, `updated_at`, `deleted_at` bila relevan.
+- Aksi Nonaktifkan bersifat reversibel; aksi Hapus permanen memakai guard relasi dan audit.
 
 ### FR-03 Jadwal — P0
 
@@ -339,6 +345,7 @@ Prioritas: **P0** wajib v1, **P1** nice-to-have, **P2** roadmap.
 
 - `class_subjects` menyimpan JP mingguan per kelas per mapel; `teaching_assignments` membagi JP ke guru.
 - Invariant: total JP guru = JP mapel; guru harus terpetakan di `teacher_subjects`.
+- Admin/Waka dapat mengunduh template `.xlsx` dan mengimpor JP mapel semua kelas sekaligus dari `/kurikulum` untuk tahun ajaran terpilih. Baris duplikat kelas+mapel dijumlahkan, mapel dicocokkan berdasarkan kode yang sudah ada (tidak membuat mapel baru), dan seluruh file ditolak bila ada baris tidak valid. Import bersifat idempotent: entri baru dibuat, JP entri lama diperbarui selama tidak lebih kecil dari total JP guru.
 - Readiness generator: hari aktif punya jam, kurikulum tersedia, mapping lengkap, kapasitas kelas/guru cukup.
 - Generator greedy + randomized restart, batas JP berurutan, menghasilkan blok `period_start..period_end`.
 - Pratinjau disimpan sebagai `schedule_runs` `DRAFT`; commit memvalidasi ulang dan mencatat audit; cancel hanya mengubah status.

@@ -5,6 +5,7 @@ import { redirect } from "next/navigation";
 
 import {
   createStudent,
+  deleteStudent as deleteStudentRecord,
   importStudents,
   listClasses,
   setStudentActive,
@@ -211,6 +212,20 @@ export async function setStudentStatus(formData: FormData) {
       "success",
       `Siswa ${isActive ? "diaktifkan" : "dinonaktifkan"}.`,
     ),
+  );
+}
+
+export async function deleteStudent(formData: FormData) {
+  try {
+    const user = await assertPermission("manage:master_data");
+    await deleteStudentRecord(String(formData.get("id")), user.id);
+  } catch (error) {
+    redirect(redirectWithFlash(formData, PATH, "error", errorMessage(error)));
+  }
+  revalidatePath(PATH);
+  revalidatePath("/admin/enrollment");
+  redirect(
+    redirectWithFlash(formData, PATH, "success", "Siswa dihapus permanen."),
   );
 }
 

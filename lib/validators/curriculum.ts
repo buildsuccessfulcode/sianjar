@@ -32,6 +32,26 @@ export const classSubjectsBulkSchema = z.object({
 
 export type ClassSubjectsBulkInput = z.infer<typeof classSubjectsBulkSchema>;
 
+export const curriculumImportRowSchema = z.object({
+  classLabel: z
+    .string()
+    .trim()
+    .min(1, "Kelas wajib diisi")
+    .max(50, "Nama kelas terlalu panjang"),
+  subjectCode: z
+    .string()
+    .trim()
+    .min(1, "Kode mapel wajib diisi")
+    .max(20, "Kode mapel terlalu panjang"),
+  weeklyPeriods: z.coerce
+    .number()
+    .int("JP harus bilangan bulat")
+    .min(1, "JP minimal 1")
+    .max(40, "JP maksimal 40"),
+});
+
+export type CurriculumImportRow = z.infer<typeof curriculumImportRowSchema>;
+
 export const teachingAssignmentEntrySchema = z.object({
   teacherId: uuidSchema,
   weeklyPeriods: z.coerce.number().int().min(1).max(40),

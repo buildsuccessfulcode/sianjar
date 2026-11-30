@@ -37,6 +37,7 @@ import {
 import {
   activateSemesterAction,
   activateYear,
+  deleteSemesterAction,
   deleteYear,
   saveAcademicYear,
   saveSemester,
@@ -404,7 +405,7 @@ export default async function AcademicYearPage({
                           variant="ghost"
                           size="sm"
                           className="text-red-600 hover:bg-red-50 hover:text-red-700"
-                          message={`Hapus tahun ajaran ${year.name}? Data yang sudah terhubung tidak boleh dihapus.`}
+                          message={`Hapus permanen tahun ajaran ${year.name}? Hanya berhasil jika belum punya semester, kelas, atau riwayat promosi.`}
                         >
                           Hapus
                         </ConfirmSubmit>
@@ -602,6 +603,20 @@ export default async function AcademicYearPage({
                     >
                       <SemesterFields semester={semester} years={yearsAll} />
                     </ModalForm>
+                    {!semester.isActive ? (
+                      <form action={deleteSemesterAction}>
+                        <input type="hidden" name="id" value={semester.id} />
+                        <input type="hidden" name="returnTo" value={returnTo} />
+                        <ConfirmSubmit
+                          variant="ghost"
+                          size="sm"
+                          className="text-red-600 hover:bg-red-50 hover:text-red-700"
+                          message={`Hapus permanen semester ${semester.name === "GANJIL" ? "Ganjil" : "Genap"} ${semester.academicYearName}? Hanya berhasil jika belum punya jadwal, jam, asesmen, atau skema nilai.`}
+                        >
+                          Hapus
+                        </ConfirmSubmit>
+                      </form>
+                    ) : null}
                   </div>
                 </TableCell>
               </TableRow>

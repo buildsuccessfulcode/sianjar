@@ -5,6 +5,7 @@ import { ClipboardCheck, Pencil, Settings2 } from "lucide-react";
 import { Alert } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { buttonVariants } from "@/components/ui/button";
+import { ConfirmSubmit } from "@/components/ui/confirm-submit";
 import {
   Card,
   CardContent,
@@ -31,7 +32,7 @@ import { getActiveSemester, listSemesters } from "@/data-access/master";
 import { ATTENDANCE_POLICY_LABELS } from "@/db/schema/enums";
 import { requirePagePermission } from "@/lib/dal";
 import { semesterLabel } from "@/lib/utils";
-import { saveGradingScheme } from "../actions";
+import { deleteGradingSchemeAction, saveGradingScheme } from "../actions";
 
 export const metadata: Metadata = { title: "Skema Nilai" };
 export const dynamic = "force-dynamic";
@@ -258,7 +259,7 @@ export default async function GradingSchemePage({
                   </Badge>
                 </TableCell>
                 <TableCell>
-                  <div className="flex justify-end">
+                  <div className="flex justify-end gap-2">
                     <ModalForm
                       action={saveGradingScheme}
                       returnTo={returnTo}
@@ -276,6 +277,33 @@ export default async function GradingSchemePage({
                         subject={subject}
                       />
                     </ModalForm>
+                    {!subject.isDefault ? (
+                      <form action={deleteGradingSchemeAction}>
+                        <input
+                          type="hidden"
+                          name="semesterId"
+                          value={selectedSemester.id}
+                        />
+                        <input
+                          type="hidden"
+                          name="subjectId"
+                          value={subject.id}
+                        />
+                        <input
+                          type="hidden"
+                          name="returnTo"
+                          value={returnTo}
+                        />
+                        <ConfirmSubmit
+                          variant="ghost"
+                          size="sm"
+                          className="text-red-600 hover:bg-red-50 hover:text-red-700"
+                          message={`Hapus skema ${subject.name}? Skema akan kembali ke default dan hanya bisa dihapus jika belum dipakai nilai final.`}
+                        >
+                          Hapus
+                        </ConfirmSubmit>
+                      </form>
+                    ) : null}
                   </div>
                 </TableCell>
               </TableRow>

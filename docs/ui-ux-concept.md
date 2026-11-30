@@ -286,6 +286,7 @@ Kalender Mingguan · Ganjil 2026/2027
 - Tabel mapel: nama mapel, JP/minggu, daftar guru + JP, status cocok/tidak.
 - Modal **Tambah Mapel** bersifat massal: cari mapel, centang beberapa mapel sekaligus, atur JP per baris atau lewat isian JP cepat, lalu simpan. Mapel yang sudah ada di kelas dilewati otomatis.
 - Modal **Atur Guru** menampilkan guru yang terpetakan ke mapel dengan input JP; total harus sama dengan JP mapel.
+- Modal **Import Excel** mengunggah template `.xlsx` berisi kolom Kelas, Kode Mapel, Nama Mapel, dan JP per Minggu untuk semua kelas pada tahun ajaran terpilih; tersedia tautan unduh template. Baris kelas+mapel yang sama dijumlahkan, mapel baru tidak dibuat otomatis, dan import dibatalkan seluruhnya bila ada baris tidak valid.
 - Modal **Ubah JP**, aksi **Hapus**.
 - Peringatan bila total JP kelas melebihi kapasitas semester.
 
@@ -358,14 +359,14 @@ Pola halaman konsisten:
 1. Judul + deskripsi + tombol “Tambah”.
 2. Bar filter: pencarian teks, filter kontekstual (tahun ajaran, jurusan, kelas, mapel, status), tombol **Terapkan** dan **Reset**.
 3. Ringkasan jumlah data, sorting per kolom (klik judul kolom), grouping bila relevan, pagination server-side, dan pilihan 10/20/50/100 baris per halaman.
-4. Tabel dengan menu aksi tiga titik; klik ikon membuka pilihan Ubah, Reset Password (khusus guru), dan Nonaktifkan/Aktifkan.
+4. Tabel dengan menu aksi; pilihan **Ubah**, **Reset Password** (khusus guru), **Nonaktifkan/Aktifkan**, dan **Hapus**.
 5. Aksi **Reset Password** guru memakai konfirmasi; password direset ke `test1234` dan dicatat di audit log.
 6. Form tambah/edit tampil di modal popup di atas daftar; modal menutup otomatis setelah berhasil.
-7. Konfirmasi hapus/nonaktifkan memakai modal konfirmasi.
+7. Konfirmasi Nonaktifkan/Hapus memakai modal konfirmasi dengan nama entitas; Hapus permanen memakai teks peringatan yang lebih tegas.
 
 Filter, sorting, dan pagination disimpan di query string agar dapat di-bookmark dan tidak hilang saat refresh. Pencarian dan filter dijalankan di server; halaman tidak menarik seluruh isi tabel.
 
-Soft delete menyembunyikan data dari daftar operasional, tetapi baris histori dan relasinya tetap tersimpan. Daftar menyediakan filter status aktif/nonaktif; aksi **Nonaktifkan** hanya mengubah status akun tanpa menyembunyikan baris dari filter status. Baris nonaktif menampilkan aksi **Aktifkan** untuk mengaktifkan kembali.
+**Nonaktifkan** hanya mengubah `is_active` dan tidak menyembunyikan baris dari filter status; baris nonaktif menampilkan aksi **Aktifkan**. **Hapus** adalah hard delete dan hanya berhasil bila data belum punya relasi; jika masih dipakai, tampil pesan yang menyarankan Nonaktifkan. Jurnal, absensi, dan nilai final tidak memiliki aksi Hapus permanen.
 
 Master siswa menyediakan seleksi massal: centang beberapa baris, pilih **Aktif** atau **Nonaktif**, lalu terapkan lewat tombol konfirmasi. Aksi massal hanya berlaku untuk baris pada halaman aktif. Status akun siswa dan status enrollment ditampilkan pada kolom terpisah agar tidak tertukar.
 
@@ -461,7 +462,7 @@ Siswa yang sudah terdaftar pada tahun ajaran ini dilewati.
 - Tabel kategori: nama, mode (Formatif/Sumatif), urutan, status.
 - Modal tambah/ubah: mode wajib dipilih; hanya Formatif atau Sumatif.
 - Nama kategori unik per mode, jadi “Praktik” boleh ada untuk Formatif dan Sumatif.
-- Nonaktifkan kategori tanpa menghapus asesmen lama.
+- Nonaktifkan kategori tanpa menghapus asesmen lama; kategori nonaktif dapat diaktifkan kembali. Hapus permanen hanya untuk kategori yang belum dipakai asesmen.
 
 ---
 
@@ -497,7 +498,7 @@ Siswa yang sudah terdaftar pada tahun ajaran ini dilewati.
 | `AttendanceForm` | `components/domain/attendance-form.tsx` | Form jurnal + absensi client-side |
 | `BulkEnrollmentForm` | `components/domain/bulk-enrollment-form.tsx` | Checklist siswa + pencarian untuk enrollment massal |
 | `EnrollmentTable` | `components/domain/enrollment-table.tsx` | Tabel enrollment, ubah/pindah kelas, seleksi massal |
-| `StudentTable` | `components/domain/student-table.tsx` | Tabel siswa, edit/nonaktifkan, seleksi massal status aktif |
+| `StudentTable` | `components/domain/student-table.tsx` | Tabel siswa, edit/nonaktifkan/hapus, seleksi massal status aktif |
 | `JournalTable` | halaman jurnal | Daftar/riwayat jurnal |
 | `PromotionPreview` | halaman promosi | Ringkasan mapping + commit |
 | `GradingScopeTable` | halaman `/nilai` | Daftar kelas-mapel + progres + status final |
@@ -612,6 +613,7 @@ Prinsip: fitur guru sempurna di mobile; fitur admin dioptimalkan untuk desktop t
 - [x] Istirahat dan waktu sholat terlihat tanpa dihitung sebagai jam mengajar.
 - [x] Hari aktif dan susunan jam per hari dapat diatur Admin/Waka dan divalidasi terhadap overlap.
 - [x] Kurikulum kelas menampilkan JP mapel + pembagian guru dengan status cocok/tidak.
+- [x] Kurikulum kelas dapat diimpor massal dari template Excel per tahun ajaran.
 - [x] Draft generator memiliki pratinjau, daftar slot gagal, serta aksi commit/cancel dengan konfirmasi.
 - [x] Tanggal libur menampilkan banner dan menonaktifkan daftar “belum diisi” pada monitoring.
 

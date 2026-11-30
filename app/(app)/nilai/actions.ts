@@ -6,11 +6,13 @@ import { redirect } from "next/navigation";
 import {
   createAssessment,
   createAssessmentCategory,
+  deleteAssessmentCategory,
+  deleteGradingScheme,
   finalizeClassSubjectGrades,
   lockClassSubjectGrades,
   saveGradeEntries,
+  setAssessmentCategoryActive,
   softDeleteAssessment,
-  softDeleteAssessmentCategory,
   unlockClassSubjectGrades,
   updateAssessment,
   updateAssessmentCategory,
@@ -90,10 +92,15 @@ export async function saveAssessmentCategory(
   );
 }
 
-export async function deleteAssessmentCategory(formData: FormData) {
+export async function setAssessmentCategoryStatus(formData: FormData) {
+  const isActive = formData.get("isActive") === "true";
   try {
     const user = await assertPermission("manage:assessment_categories");
-    await softDeleteAssessmentCategory(String(formData.get("id")), user);
+    await setAssessmentCategoryActive(
+      String(formData.get("id")),
+      isActive,
+      user,
+    );
   } catch (error) {
     redirect(
       redirectWithFlash(formData, KATEGORI_PATH, "error", errorMessage(error)),
@@ -101,7 +108,58 @@ export async function deleteAssessmentCategory(formData: FormData) {
   }
   revalidatePath(KATEGORI_PATH);
   redirect(
-    redirectWithFlash(formData, KATEGORI_PATH, "success", "Kategori dinonaktifkan."),
+    redirectWithFlash(
+      formData,
+      KATEGORI_PATH,
+      "success",
+      `Kategori ${isActive ? "diaktifkan" : "dinonaktifkan"}.`,
+    ),
+  );
+}
+
+export async function deleteAssessmentCategoryPermanently(
+  formData: FormData,
+) {
+  try {
+    const user = await assertPermission("manage:assessment_categories");
+    await deleteAssessmentCategory(String(formData.get("id")), user);
+  } catch (error) {
+    redirect(
+      redirectWithFlash(formData, KATEGORI_PATH, "error", errorMessage(error)),
+    );
+  }
+  revalidatePath(KATEGORI_PATH);
+  redirect(
+    redirectWithFlash(
+      formData,
+      KATEGORI_PATH,
+      "success",
+      "Kategori dihapus permanen.",
+    ),
+  );
+}
+
+export async function deleteGradingSchemeAction(formData: FormData) {
+  try {
+    const user = await assertPermission("manage:grading_scheme");
+    await deleteGradingScheme(
+      String(formData.get("semesterId")),
+      String(formData.get("subjectId")),
+      user,
+    );
+  } catch (error) {
+    redirect(
+      redirectWithFlash(formData, SKEMA_PATH, "error", errorMessage(error)),
+    );
+  }
+  revalidatePath(SKEMA_PATH);
+  redirect(
+    redirectWithFlash(
+      formData,
+      SKEMA_PATH,
+      "success",
+      "Skema nilai dihapus.",
+    ),
   );
 }
 

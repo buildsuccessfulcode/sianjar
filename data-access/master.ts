@@ -17,8 +17,21 @@ import type { z } from "zod";
 
 import {
   academicYears,
+  assessments,
+  attendanceRecords,
+  auditLogs,
   classes,
+  classPromotionRules,
+  classSubjects,
   departments,
+  finalGrades,
+  gradeEntries,
+  gradingSchemes,
+  journals,
+  promotionBatches,
+  scheduleRuns,
+  schedules,
+  semesterCalendarEvents,
   semesterDays,
   semesters,
   studentEnrollments,
@@ -26,6 +39,8 @@ import {
   subjects,
   teacherProfiles,
   teacherSubjects,
+  teachingAssignments,
+  timeSlots,
   userRoles,
   users,
 } from "@/db/schema";
@@ -101,6 +116,14 @@ export type StudentImportResult = {
 };
 
 export const DEFAULT_RESET_PASSWORD = "test1234";
+
+function referenceConflict(labels: string[]) {
+  return new ConflictError(
+    `Data tidak dapat dihapus permanen karena masih dipakai: ${labels.join(
+      ", ",
+    )}. Gunakan Nonaktifkan agar histori tetap aman.`,
+  );
+}
 
 export async function listAcademicYears() {
   return getDb()
@@ -235,13 +258,131 @@ export async function activateAcademicYear(id: string, actorId: string) {
   });
 }
 
-export async function softDeleteAcademicYear(id: string) {
-  const [row] = await getDb()
-    .update(academicYears)
-    .set({ isActive: false, deletedAt: new Date(), updatedAt: new Date() })
-    .where(eq(academicYears.id, id))
-    .returning();
-  if (!row) throw new NotFoundError("Tahun ajaran tidak ditemukan.");
+export async function deleteAcademicYear(id: string, actorId: string) {
+  const db = getDbPool();
+  await db.transaction(async (tx) => {
+    const [year] = await tx
+      .select()
+      .from(academicYears)
+      .where(
+        and(eq(academicYears.id, id), isNull(academicYears.deletedAt)),
+      )
+      .limit(1);
+    if (!year) throw new NotFoundError("Tahun ajaran tidak ditemukan.");
+    if (year.isActive) {
+      throw new ConflictError(
+        "Tahun ajaran aktif tidak dapat dihapus. Aktifkan tahun ajaran lain terlebih dahulu.",
+      );
+    }
+
+    const [semesterCount] = await tx
+      .select({ total: count() })
+      .from(semesters)
+      .where(eq(semesters.academicYearId, id));
+    const [classCount] = await tx
+      .select({ total: count() })
+      .from(classes)
+      .where(eq(classes.academicYearId, id));
+    const [ruleCount] = await tx
+      .select({ total: count() })
+      .from(classPromotionRules)
+      .where(
+        or(
+          eq(classPromotionRules.academicYearFromId, id),
+          eq(classPromotionRules.academicYearToId, id),
+        ),
+      );
+    const [batchCount] = await tx
+      .select({ total: count() })
+      .from(promotionBatches)
+      .where(
+        or(
+          eq(promotionBatches.fromAcademicYearId, id),
+          eq(promotionBatches.toAcademicYearId, id),
+        ),
+      );
+
+    const used: string[] = [];
+    if (Number(semesterCount?.total ?? 0) > 0) used.push("semester");
+    if (Number(classCount?.total ?? 0) > 0) used.push("kelas");
+    if (Number(ruleCount?.total ?? 0) > 0) used.push("aturan promosi");
+    if (Number(batchCount?.total ?? 0) > 0) used.push("batch promosi");
+    if (used.length > 0) throw referenceConflict(used);
+
+    await tx.delete(academicYears).where(eq(academicYears.id, id));
+    await writeAudit(tx, {
+      actorId,
+      action: "academic_year.delete",
+      entityType: "academic_year",
+      entityId: id,
+      payload: { name: year.name },
+    });
+  });
+}
+
+export async function deleteSemester(id: string, actorId: string) {
+  const db = getDbPool();
+  await db.transaction(async (tx) => {
+    const [semester] = await tx
+      .select()
+      .from(semesters)
+      .where(and(eq(semesters.id, id), isNull(semesters.deletedAt)))
+      .limit(1);
+    if (!semester) throw new NotFoundError("Semester tidak ditemukan.");
+    if (semester.isActive) {
+      throw new ConflictError(
+        "Semester aktif tidak dapat dihapus. Aktifkan semester lain terlebih dahulu.",
+      );
+    }
+
+    const [scheduleCount] = await tx
+      .select({ total: count() })
+      .from(schedules)
+      .where(eq(schedules.semesterId, id));
+    const [slotCount] = await tx
+      .select({ total: count() })
+      .from(timeSlots)
+      .where(eq(timeSlots.semesterId, id));
+    const [runCount] = await tx
+      .select({ total: count() })
+      .from(scheduleRuns)
+      .where(eq(scheduleRuns.semesterId, id));
+    const [schemeCount] = await tx
+      .select({ total: count() })
+      .from(gradingSchemes)
+      .where(eq(gradingSchemes.semesterId, id));
+    const [assessmentCount] = await tx
+      .select({ total: count() })
+      .from(assessments)
+      .where(eq(assessments.semesterId, id));
+    const [eventCount] = await tx
+      .select({ total: count() })
+      .from(semesterCalendarEvents)
+      .where(eq(semesterCalendarEvents.semesterId, id));
+    const [finalGradeCount] = await tx
+      .select({ total: count() })
+      .from(finalGrades)
+      .where(eq(finalGrades.semesterId, id));
+
+    const used: string[] = [];
+    if (Number(scheduleCount?.total ?? 0) > 0) used.push("jadwal");
+    if (Number(slotCount?.total ?? 0) > 0) used.push("susunan jam");
+    if (Number(runCount?.total ?? 0) > 0) used.push("draft generator");
+    if (Number(schemeCount?.total ?? 0) > 0) used.push("skema nilai");
+    if (Number(assessmentCount?.total ?? 0) > 0) used.push("asesmen");
+    if (Number(eventCount?.total ?? 0) > 0) used.push("event kalender");
+    if (Number(finalGradeCount?.total ?? 0) > 0) used.push("nilai final");
+    if (used.length > 0) throw referenceConflict(used);
+
+    await tx.delete(semesters).where(eq(semesters.id, id));
+    await writeAudit(tx, {
+      actorId,
+      action: "semester.delete",
+      entityType: "semester",
+      entityId: id,
+      payload: { name: semester.name },
+    });
+  });
 }
 
 export async function createSemester(input: SemesterInput) {
@@ -376,13 +517,56 @@ export async function updateDepartment(id: string, input: DepartmentInput) {
   }
 }
 
-export async function softDeleteDepartment(id: string) {
-  const [row] = await getDb()
-    .update(departments)
-    .set({ isActive: false, deletedAt: new Date(), updatedAt: new Date() })
-    .where(eq(departments.id, id))
-    .returning();
-  if (!row) throw new NotFoundError("Jurusan tidak ditemukan.");
+export async function setDepartmentActive(
+  id: string,
+  isActive: boolean,
+  actorId: string,
+) {
+  const db = getDbPool();
+  await db.transaction(async (tx) => {
+    const [row] = await tx
+      .update(departments)
+      .set({ isActive, updatedAt: new Date() })
+      .where(and(eq(departments.id, id), isNull(departments.deletedAt)))
+      .returning();
+    if (!row) throw new NotFoundError("Jurusan tidak ditemukan.");
+    await writeAudit(tx, {
+      actorId,
+      action: isActive ? "department.activate" : "department.deactivate",
+      entityType: "department",
+      entityId: id,
+      payload: { code: row.code, name: row.name },
+    });
+  });
+}
+
+export async function deleteDepartment(id: string, actorId: string) {
+  const db = getDbPool();
+  await db.transaction(async (tx) => {
+    const [row] = await tx
+      .select()
+      .from(departments)
+      .where(and(eq(departments.id, id), isNull(departments.deletedAt)))
+      .limit(1);
+    if (!row) throw new NotFoundError("Jurusan tidak ditemukan.");
+
+    const [classCount] = await tx
+      .select({ total: count() })
+      .from(classes)
+      .where(eq(classes.departmentId, id));
+    if (Number(classCount?.total ?? 0) > 0) {
+      throw referenceConflict(["kelas"]);
+    }
+
+    await tx.delete(departments).where(eq(departments.id, id));
+    await writeAudit(tx, {
+      actorId,
+      action: "department.delete",
+      entityType: "department",
+      entityId: id,
+      payload: { code: row.code, name: row.name },
+    });
+  });
 }
 
 export async function listSubjects() {
@@ -422,13 +606,77 @@ export async function updateSubject(id: string, input: SubjectInput) {
   }
 }
 
-export async function softDeleteSubject(id: string) {
-  const [row] = await getDb()
-    .update(subjects)
-    .set({ isActive: false, deletedAt: new Date(), updatedAt: new Date() })
-    .where(eq(subjects.id, id))
-    .returning();
-  if (!row) throw new NotFoundError("Mapel tidak ditemukan.");
+export async function setSubjectActive(
+  id: string,
+  isActive: boolean,
+  actorId: string,
+) {
+  const db = getDbPool();
+  await db.transaction(async (tx) => {
+    const [row] = await tx
+      .update(subjects)
+      .set({ isActive, updatedAt: new Date() })
+      .where(and(eq(subjects.id, id), isNull(subjects.deletedAt)))
+      .returning();
+    if (!row) throw new NotFoundError("Mapel tidak ditemukan.");
+    await writeAudit(tx, {
+      actorId,
+      action: isActive ? "subject.activate" : "subject.deactivate",
+      entityType: "subject",
+      entityId: id,
+      payload: { code: row.code, name: row.name },
+    });
+  });
+}
+
+export async function deleteSubject(id: string, actorId: string) {
+  const db = getDbPool();
+  await db.transaction(async (tx) => {
+    const [row] = await tx
+      .select()
+      .from(subjects)
+      .where(and(eq(subjects.id, id), isNull(subjects.deletedAt)))
+      .limit(1);
+    if (!row) throw new NotFoundError("Mapel tidak ditemukan.");
+
+    const [classSubjectCount] = await tx
+      .select({ total: count() })
+      .from(classSubjects)
+      .where(eq(classSubjects.subjectId, id));
+    const [scheduleCount] = await tx
+      .select({ total: count() })
+      .from(schedules)
+      .where(eq(schedules.subjectId, id));
+    const [assessmentCount] = await tx
+      .select({ total: count() })
+      .from(assessments)
+      .where(eq(assessments.subjectId, id));
+    const [schemeCount] = await tx
+      .select({ total: count() })
+      .from(gradingSchemes)
+      .where(eq(gradingSchemes.subjectId, id));
+    const [finalGradeCount] = await tx
+      .select({ total: count() })
+      .from(finalGrades)
+      .where(eq(finalGrades.subjectId, id));
+
+    const used: string[] = [];
+    if (Number(classSubjectCount?.total ?? 0) > 0) used.push("kurikulum");
+    if (Number(scheduleCount?.total ?? 0) > 0) used.push("jadwal");
+    if (Number(assessmentCount?.total ?? 0) > 0) used.push("asesmen");
+    if (Number(schemeCount?.total ?? 0) > 0) used.push("skema nilai");
+    if (Number(finalGradeCount?.total ?? 0) > 0) used.push("nilai final");
+    if (used.length > 0) throw referenceConflict(used);
+
+    await tx.delete(subjects).where(eq(subjects.id, id));
+    await writeAudit(tx, {
+      actorId,
+      action: "subject.delete",
+      entityType: "subject",
+      entityId: id,
+      payload: { code: row.code, name: row.name },
+    });
+  });
 }
 
 export async function listClasses(academicYearId?: string) {
@@ -537,13 +785,87 @@ export async function updateClass(id: string, input: ClassInput) {
   }
 }
 
-export async function softDeleteClass(id: string) {
-  const [row] = await getDb()
-    .update(classes)
-    .set({ isActive: false, deletedAt: new Date(), updatedAt: new Date() })
-    .where(eq(classes.id, id))
-    .returning();
-  if (!row) throw new NotFoundError("Kelas tidak ditemukan.");
+export async function setClassActive(
+  id: string,
+  isActive: boolean,
+  actorId: string,
+) {
+  const db = getDbPool();
+  await db.transaction(async (tx) => {
+    const [row] = await tx
+      .update(classes)
+      .set({ isActive, updatedAt: new Date() })
+      .where(and(eq(classes.id, id), isNull(classes.deletedAt)))
+      .returning();
+    if (!row) throw new NotFoundError("Kelas tidak ditemukan.");
+    await writeAudit(tx, {
+      actorId,
+      action: isActive ? "class.activate" : "class.deactivate",
+      entityType: "class",
+      entityId: id,
+      payload: { gradeLevel: row.gradeLevel, section: row.section },
+    });
+  });
+}
+
+export async function deleteClass(id: string, actorId: string) {
+  const db = getDbPool();
+  await db.transaction(async (tx) => {
+    const [row] = await tx
+      .select()
+      .from(classes)
+      .where(and(eq(classes.id, id), isNull(classes.deletedAt)))
+      .limit(1);
+    if (!row) throw new NotFoundError("Kelas tidak ditemukan.");
+
+    const [enrollmentCount] = await tx
+      .select({ total: count() })
+      .from(studentEnrollments)
+      .where(eq(studentEnrollments.classId, id));
+    const [scheduleCount] = await tx
+      .select({ total: count() })
+      .from(schedules)
+      .where(eq(schedules.classId, id));
+    const [classSubjectCount] = await tx
+      .select({ total: count() })
+      .from(classSubjects)
+      .where(eq(classSubjects.classId, id));
+    const [assessmentCount] = await tx
+      .select({ total: count() })
+      .from(assessments)
+      .where(eq(assessments.classId, id));
+    const [finalGradeCount] = await tx
+      .select({ total: count() })
+      .from(finalGrades)
+      .where(eq(finalGrades.classId, id));
+    const [ruleCount] = await tx
+      .select({ total: count() })
+      .from(classPromotionRules)
+      .where(
+        or(
+          eq(classPromotionRules.fromClassId, id),
+          eq(classPromotionRules.toClassId, id),
+        ),
+      );
+
+    const used: string[] = [];
+    if (Number(enrollmentCount?.total ?? 0) > 0) used.push("enrollment");
+    if (Number(scheduleCount?.total ?? 0) > 0) used.push("jadwal");
+    if (Number(classSubjectCount?.total ?? 0) > 0) used.push("kurikulum");
+    if (Number(assessmentCount?.total ?? 0) > 0) used.push("asesmen");
+    if (Number(finalGradeCount?.total ?? 0) > 0) used.push("nilai final");
+    if (Number(ruleCount?.total ?? 0) > 0) used.push("aturan promosi");
+    if (used.length > 0) throw referenceConflict(used);
+
+    await tx.delete(classes).where(eq(classes.id, id));
+    await writeAudit(tx, {
+      actorId,
+      action: "class.delete",
+      entityType: "class",
+      entityId: id,
+      payload: { gradeLevel: row.gradeLevel, section: row.section },
+    });
+  });
 }
 
 export async function listTeachers() {
@@ -723,6 +1045,95 @@ export async function setTeacherActive(id: string, isActive: boolean) {
     .where(eq(users.id, id))
     .returning();
   if (!row) throw new NotFoundError("Guru tidak ditemukan.");
+}
+
+export async function deleteTeacher(id: string, actorId: string) {
+  const db = getDbPool();
+  await db.transaction(async (tx) => {
+    const [teacher] = await tx
+      .select({ id: users.id, name: users.name, email: users.email })
+      .from(users)
+      .innerJoin(userRoles, eq(userRoles.userId, users.id))
+      .where(
+        and(
+          eq(users.id, id),
+          eq(userRoles.role, "GURU"),
+          isNull(users.deletedAt),
+        ),
+      )
+      .limit(1);
+    if (!teacher) throw new NotFoundError("Guru tidak ditemukan.");
+
+    const [scheduleCount] = await tx
+      .select({ total: count() })
+      .from(schedules)
+      .where(eq(schedules.teacherId, id));
+    const [journalCount] = await tx
+      .select({ total: count() })
+      .from(journals)
+      .where(or(eq(journals.teacherId, id), eq(journals.createdBy, id)));
+    const [assignmentCount] = await tx
+      .select({ total: count() })
+      .from(teachingAssignments)
+      .where(eq(teachingAssignments.teacherId, id));
+    const [assessmentCount] = await tx
+      .select({ total: count() })
+      .from(assessments)
+      .where(
+        or(eq(assessments.teacherId, id), eq(assessments.createdBy, id)),
+      );
+    const [schemeCount] = await tx
+      .select({ total: count() })
+      .from(gradingSchemes)
+      .where(eq(gradingSchemes.createdBy, id));
+    const [finalGradeCount] = await tx
+      .select({ total: count() })
+      .from(finalGrades)
+      .where(eq(finalGrades.lockedBy, id));
+    const [runCount] = await tx
+      .select({ total: count() })
+      .from(scheduleRuns)
+      .where(eq(scheduleRuns.createdBy, id));
+    const [eventCount] = await tx
+      .select({ total: count() })
+      .from(semesterCalendarEvents)
+      .where(eq(semesterCalendarEvents.createdBy, id));
+    const [auditCount] = await tx
+      .select({ total: count() })
+      .from(auditLogs)
+      .where(eq(auditLogs.actorId, id));
+    const [homeroomCount] = await tx
+      .select({ total: count() })
+      .from(classes)
+      .where(eq(classes.homeroomTeacherId, id));
+    const [promotionCount] = await tx
+      .select({ total: count() })
+      .from(promotionBatches)
+      .where(eq(promotionBatches.createdBy, id));
+
+    const used: string[] = [];
+    if (Number(scheduleCount?.total ?? 0) > 0) used.push("jadwal");
+    if (Number(journalCount?.total ?? 0) > 0) used.push("jurnal");
+    if (Number(assignmentCount?.total ?? 0) > 0) used.push("pembagian JP");
+    if (Number(assessmentCount?.total ?? 0) > 0) used.push("asesmen");
+    if (Number(schemeCount?.total ?? 0) > 0) used.push("skema nilai");
+    if (Number(finalGradeCount?.total ?? 0) > 0) used.push("nilai final");
+    if (Number(runCount?.total ?? 0) > 0) used.push("draft generator");
+    if (Number(eventCount?.total ?? 0) > 0) used.push("event kalender");
+    if (Number(auditCount?.total ?? 0) > 0) used.push("audit log");
+    if (Number(homeroomCount?.total ?? 0) > 0) used.push("wali kelas");
+    if (Number(promotionCount?.total ?? 0) > 0) used.push("batch promosi");
+    if (used.length > 0) throw referenceConflict(used);
+
+    await tx.delete(users).where(eq(users.id, id));
+    await writeAudit(tx, {
+      actorId,
+      action: "teacher.delete",
+      entityType: "teacher",
+      entityId: id,
+      payload: { name: teacher.name, email: teacher.email },
+    });
+  });
 }
 
 export async function resetTeacherPassword(id: string, actorId: string) {
@@ -1152,6 +1563,51 @@ export async function setStudentActive(id: string, isActive: boolean) {
   if (!row) throw new NotFoundError("Siswa tidak ditemukan.");
 }
 
+export async function deleteStudent(id: string, actorId: string) {
+  const db = getDbPool();
+  await db.transaction(async (tx) => {
+    const [student] = await tx
+      .select({ id: students.id, name: students.name, nisn: students.nisn })
+      .from(students)
+      .where(and(eq(students.id, id), isNull(students.deletedAt)))
+      .limit(1);
+    if (!student) throw new NotFoundError("Siswa tidak ditemukan.");
+
+    const [enrollmentCount] = await tx
+      .select({ total: count() })
+      .from(studentEnrollments)
+      .where(eq(studentEnrollments.studentId, id));
+    const [attendanceCount] = await tx
+      .select({ total: count() })
+      .from(attendanceRecords)
+      .where(eq(attendanceRecords.studentId, id));
+    const [gradeCount] = await tx
+      .select({ total: count() })
+      .from(gradeEntries)
+      .where(eq(gradeEntries.studentId, id));
+    const [finalGradeCount] = await tx
+      .select({ total: count() })
+      .from(finalGrades)
+      .where(eq(finalGrades.studentId, id));
+
+    const used: string[] = [];
+    if (Number(enrollmentCount?.total ?? 0) > 0) used.push("enrollment");
+    if (Number(attendanceCount?.total ?? 0) > 0) used.push("absensi");
+    if (Number(gradeCount?.total ?? 0) > 0) used.push("nilai");
+    if (Number(finalGradeCount?.total ?? 0) > 0) used.push("nilai final");
+    if (used.length > 0) throw referenceConflict(used);
+
+    await tx.delete(students).where(eq(students.id, id));
+    await writeAudit(tx, {
+      actorId,
+      action: "student.delete",
+      entityType: "student",
+      entityId: id,
+      payload: { name: student.name, nisn: student.nisn },
+    });
+  });
+}
+
 export async function setStudentsActive(
   input: StudentBulkStatusInput,
   actorId: string,
@@ -1532,13 +1988,32 @@ export async function updateEnrollmentsStatusBulk(
   return { updated: rows.length };
 }
 
-export async function deleteEnrollment(id: string) {
-  const [row] = await getDb()
-    .update(studentEnrollments)
-    .set({ deletedAt: new Date(), updatedAt: new Date() })
-    .where(eq(studentEnrollments.id, id))
-    .returning();
-  if (!row) throw new NotFoundError("Enrollment tidak ditemukan.");
+export async function deleteEnrollment(id: string, actorId: string) {
+  const db = getDbPool();
+  await db.transaction(async (tx) => {
+    const [row] = await tx
+      .update(studentEnrollments)
+      .set({ deletedAt: new Date(), updatedAt: new Date() })
+      .where(
+        and(
+          eq(studentEnrollments.id, id),
+          isNull(studentEnrollments.deletedAt),
+        ),
+      )
+      .returning();
+    if (!row) throw new NotFoundError("Enrollment tidak ditemukan.");
+    await writeAudit(tx, {
+      actorId,
+      action: "enrollment.delete",
+      entityType: "enrollment",
+      entityId: id,
+      payload: {
+        studentId: row.studentId,
+        classId: row.classId,
+        academicYearId: row.academicYearId,
+      },
+    });
+  });
 }
 
 export async function listStudentsInClass(

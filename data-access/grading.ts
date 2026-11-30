@@ -1058,8 +1058,9 @@ export async function updateAssessmentCategory(
   }
 }
 
-export async function softDeleteAssessmentCategory(
+export async function setAssessmentCategoryActive(
   id: string,
+  isActive: boolean,
   user: CurrentUser,
 ) {
   if (!hasPermission(user.roles, "manage:assessment_categories")) {
@@ -1069,19 +1070,66 @@ export async function softDeleteAssessmentCategory(
   await db.transaction(async (tx) => {
     const [row] = await tx
       .update(assessmentCategories)
-      .set({
-        isActive: false,
-        deletedAt: new Date(),
-        updatedAt: new Date(),
-      })
-      .where(eq(assessmentCategories.id, id))
+      .set({ isActive, updatedAt: new Date() })
+      .where(
+        and(
+          eq(assessmentCategories.id, id),
+          isNull(assessmentCategories.deletedAt),
+        ),
+      )
       .returning();
     if (!row) throw new NotFoundError("Kategori tidak ditemukan.");
     await writeAudit(tx, {
       actorId: user.id,
-      action: "assessment_category.delete",
+      action: isActive
+        ? "assessment_category.activate"
+        : "assessment_category.deactivate",
       entityType: "assessment_category",
       entityId: row.id,
+      payload: { name: row.name },
+    });
+  });
+}
+
+export async function deleteAssessmentCategory(
+  id: string,
+  user: CurrentUser,
+) {
+  if (!hasPermission(user.roles, "manage:assessment_categories")) {
+    throw new ForbiddenError();
+  }
+  const db = getDbPool();
+  await db.transaction(async (tx) => {
+    const [row] = await tx
+      .select()
+      .from(assessmentCategories)
+      .where(
+        and(
+          eq(assessmentCategories.id, id),
+          isNull(assessmentCategories.deletedAt),
+        ),
+      )
+      .limit(1);
+    if (!row) throw new NotFoundError("Kategori tidak ditemukan.");
+
+    const [assessmentCount] = await tx
+      .select({ total: count() })
+      .from(assessments)
+      .where(eq(assessments.categoryId, id));
+    if (Number(assessmentCount?.total ?? 0) > 0) {
+      throw new ConflictError(
+        "Kategori tidak dapat dihapus permanen karena sudah dipakai asesmen. Gunakan Nonaktifkan.",
+      );
+    }
+
+    await tx
+      .delete(assessmentCategories)
+      .where(eq(assessmentCategories.id, id));
+    await writeAudit(tx, {
+      actorId: user.id,
+      action: "assessment_category.delete",
+      entityType: "assessment_category",
+      entityId: id,
       payload: { name: row.name },
     });
   });
@@ -1205,6 +1253,50 @@ export async function upsertGradingScheme(
     });
 
     return row;
+  });
+}
+
+export async function deleteGradingScheme(
+  semesterId: string,
+  subjectId: string,
+  user: CurrentUser,
+) {
+  if (!hasPermission(user.roles, "manage:grading_scheme")) {
+    throw new ForbiddenError();
+  }
+  const db = getDbPool();
+  await db.transaction(async (tx) => {
+    const [scheme] = await tx
+      .select({ id: gradingSchemes.id })
+      .from(gradingSchemes)
+      .where(
+        and(
+          eq(gradingSchemes.semesterId, semesterId),
+          eq(gradingSchemes.subjectId, subjectId),
+          isNull(gradingSchemes.deletedAt),
+        ),
+      )
+      .limit(1);
+    if (!scheme) throw new NotFoundError("Skema nilai tidak ditemukan.");
+
+    const [finalGradeCount] = await tx
+      .select({ total: count() })
+      .from(finalGrades)
+      .where(eq(finalGrades.schemeId, scheme.id));
+    if (Number(finalGradeCount?.total ?? 0) > 0) {
+      throw new ConflictError(
+        "Skema tidak dapat dihapus karena sudah dipakai nilai final. Unlock nilai terlebih dahulu bila perlu.",
+      );
+    }
+
+    await tx.delete(gradingSchemes).where(eq(gradingSchemes.id, scheme.id));
+    await writeAudit(tx, {
+      actorId: user.id,
+      action: "grading_scheme.delete",
+      entityType: "grading_scheme",
+      entityId: scheme.id,
+      payload: { semesterId, subjectId },
+    });
   });
 }
 

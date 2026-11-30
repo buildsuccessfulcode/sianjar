@@ -28,7 +28,7 @@ import {
   resolveDirection,
   resolveSort,
 } from "@/lib/pagination";
-import { deleteSubject, saveSubject } from "./actions";
+import { deleteSubject, saveSubject, setSubjectStatus } from "./actions";
 
 export const metadata: Metadata = { title: "Mapel" };
 export const dynamic = "force-dynamic";
@@ -193,6 +193,31 @@ export default async function SubjectPage({
                     >
                       <SubjectFields subject={subject} />
                     </ModalForm>
+                    <form action={setSubjectStatus}>
+                      <input type="hidden" name="id" value={subject.id} />
+                      <input type="hidden" name="returnTo" value={returnTo} />
+                      <input
+                        type="hidden"
+                        name="isActive"
+                        value={subject.isActive ? "false" : "true"}
+                      />
+                      <ConfirmSubmit
+                        variant="ghost"
+                        size="sm"
+                        className={
+                          subject.isActive
+                            ? "text-red-600 hover:bg-red-50 hover:text-red-700"
+                            : "text-emerald-600 hover:bg-emerald-50 hover:text-emerald-700"
+                        }
+                        message={
+                          subject.isActive
+                            ? `Nonaktifkan mapel ${subject.name}? Mapel dapat diaktifkan kembali.`
+                            : `Aktifkan kembali mapel ${subject.name}?`
+                        }
+                      >
+                        {subject.isActive ? "Nonaktifkan" : "Aktifkan"}
+                      </ConfirmSubmit>
+                    </form>
                     <form action={deleteSubject}>
                       <input type="hidden" name="id" value={subject.id} />
                       <input type="hidden" name="returnTo" value={returnTo} />
@@ -200,9 +225,9 @@ export default async function SubjectPage({
                         variant="ghost"
                         size="sm"
                         className="text-red-600 hover:bg-red-50 hover:text-red-700"
-                        message={`Nonaktifkan mapel ${subject.name}?`}
+                        message={`Hapus permanen mapel ${subject.name}? Hanya berhasil jika belum dipakai kurikulum, jadwal, asesmen, atau skema nilai.`}
                       >
-                        Nonaktifkan
+                        Hapus
                       </ConfirmSubmit>
                     </form>
                   </div>

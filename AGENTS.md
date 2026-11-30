@@ -10,7 +10,7 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 
 ## SiJAR project instructions
 
-Baca [`docs/README.md`](docs/README.md) sebelum mengubah fitur. Urutan source of truth:
+Mulai dari [`docs/agent-quick-reference.md`](docs/agent-quick-reference.md) untuk hemat token (perintah, peta file, invariant, gotcha). Lalu [`docs/README.md`](docs/README.md) bila perlu. Urutan source of truth:
 
 1. `docs/prd.md` — apa dan mengapa.
 2. `docs/database-concept.md` — model data dan invariant.
@@ -29,3 +29,4 @@ Aturan penting:
 - Setelah perubahan, jalankan `npm run typecheck`, `npm run lint`, dan `npm run build`.
 - Jika mengubah schema, jalankan `npm run db:generate` dan update `docs/database-concept.md`.
 - Jika perilaku fitur berubah, update PRD/UI/UX dan `docs/implementation-status.md`.
+- Kebijakan data: **Nonaktifkan** hanya mengubah `is_active` (reversibel); **Hapus** adalah hard delete dengan guard relasi + audit. Jangan menambah hard delete untuk jurnal, absensi, atau nilai final.

@@ -2,10 +2,15 @@
 
 Dokumen ini adalah sumber kebenaran (source of truth) proyek **SiJAR — Sistem Informasi Akademik Sekolah**. SiJAR mengelola jurnal mengajar, jadwal, absensi, penilaian siswa, kurikulum dan generator jadwal, kalender akademik, kenaikan kelas, serta audit log dalam satu tempat. Semua keputusan implementasi harus dapat ditelusuri ke salah satu dokumen di bawah. Jika perilaku aplikasi berubah, perbarui dokumen terlebih dahulu, lalu sesuaikan kode.
 
+## Mulai cepat (hemat token)
+
+Untuk tugas harian, baca **[agent-quick-reference.md](./agent-quick-reference.md)** lebih dulu. Isinya: perintah wajib, peta file, invariant, kebijakan Nonaktifkan/Hapus, gotcha, dan pola Server Action. Buka dokumen panjang di bawah hanya bila tugas menyentuh keputusan produk/data/arsitektur.
+
 ## Urutan baca
 
 | Dokumen | Isi | Kapan dipakai |
 |---|---|---|
+| [agent-quick-reference.md](./agent-quick-reference.md) | Ringkasan operasional untuk agen/developer | **Default pertama** saat mulai tugas |
 | [prd.md](./prd.md) | Tujuan produk, peran, user story, functional & non-functional requirements, roadmap | Menentukan **apa** yang dibangun dan **mengapa** |
 | [database-concept.md](./database-concept.md) | Model data, constraint, index, transaksi, pola query | Menentukan **bagaimana data disimpan** |
 | [ui-ux-concept.md](./ui-ux-concept.md) | Design token, information architecture, alur layar, komponen, state, aksesibilitas | Menentukan **bagaimana pengguna berinteraksi** |

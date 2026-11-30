@@ -5,7 +5,8 @@ import { redirect } from "next/navigation";
 
 import {
   createClass,
-  softDeleteClass,
+  deleteClass as deleteClassRecord,
+  setClassActive,
   updateClass,
 } from "@/data-access/master";
 import { assertPermission } from "@/lib/dal";
@@ -56,13 +57,38 @@ export async function saveClass(
   );
 }
 
-export async function deleteClass(formData: FormData) {
+export async function setClassStatus(formData: FormData) {
+  const isActive = formData.get("isActive") === "true";
   try {
-    await assertPermission("manage:master_data");
-    await softDeleteClass(String(formData.get("id")));
+    const user = await assertPermission("manage:master_data");
+    await setClassActive(String(formData.get("id")), isActive, user.id);
   } catch (error) {
     redirect(redirectWithFlash(formData, PATH, "error", errorMessage(error)));
   }
   revalidatePath(PATH);
-  redirect(redirectWithFlash(formData, PATH, "success", "Kelas dinonaktifkan."));
+  revalidatePath("/jadwal");
+  revalidatePath("/admin/enrollment");
+  redirect(
+    redirectWithFlash(
+      formData,
+      PATH,
+      "success",
+      `Kelas ${isActive ? "diaktifkan" : "dinonaktifkan"}.`,
+    ),
+  );
+}
+
+export async function deleteClass(formData: FormData) {
+  try {
+    const user = await assertPermission("manage:master_data");
+    await deleteClassRecord(String(formData.get("id")), user.id);
+  } catch (error) {
+    redirect(redirectWithFlash(formData, PATH, "error", errorMessage(error)));
+  }
+  revalidatePath(PATH);
+  revalidatePath("/jadwal");
+  revalidatePath("/admin/enrollment");
+  redirect(
+    redirectWithFlash(formData, PATH, "success", "Kelas dihapus permanen."),
+  );
 }

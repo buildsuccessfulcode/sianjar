@@ -18,8 +18,9 @@ import { listAssessmentCategories } from "@/data-access/grading";
 import { ASSESSMENT_MODE_LABELS } from "@/db/schema/enums";
 import { requirePagePermission } from "@/lib/dal";
 import {
-  deleteAssessmentCategory,
+  deleteAssessmentCategoryPermanently,
   saveAssessmentCategory,
+  setAssessmentCategoryStatus,
 } from "../actions";
 
 export const metadata: Metadata = { title: "Kategori Nilai" };
@@ -160,24 +161,51 @@ export default async function AssessmentCategoryPage() {
                     >
                       <CategoryFields category={category} />
                     </ModalForm>
-                    {category.isActive ? (
-                      <form action={deleteAssessmentCategory}>
-                        <input type="hidden" name="id" value={category.id} />
-                        <input
-                          type="hidden"
-                          name="returnTo"
-                          value="/nilai/kategori"
-                        />
-                        <ConfirmSubmit
-                          variant="ghost"
-                          size="sm"
-                          className="text-red-600 hover:bg-red-50 hover:text-red-700"
-                          message={`Nonaktifkan kategori ${category.name}? Asesmen lama tetap tersimpan.`}
-                        >
-                          Nonaktifkan
-                        </ConfirmSubmit>
-                      </form>
-                    ) : null}
+                    <form action={setAssessmentCategoryStatus}>
+                      <input type="hidden" name="id" value={category.id} />
+                      <input
+                        type="hidden"
+                        name="returnTo"
+                        value="/nilai/kategori"
+                      />
+                      <input
+                        type="hidden"
+                        name="isActive"
+                        value={category.isActive ? "false" : "true"}
+                      />
+                      <ConfirmSubmit
+                        variant="ghost"
+                        size="sm"
+                        className={
+                          category.isActive
+                            ? "text-red-600 hover:bg-red-50 hover:text-red-700"
+                            : "text-emerald-600 hover:bg-emerald-50 hover:text-emerald-700"
+                        }
+                        message={
+                          category.isActive
+                            ? `Nonaktifkan kategori ${category.name}? Asesmen lama tetap tersimpan dan kategori dapat diaktifkan kembali.`
+                            : `Aktifkan kembali kategori ${category.name}?`
+                        }
+                      >
+                        {category.isActive ? "Nonaktifkan" : "Aktifkan"}
+                      </ConfirmSubmit>
+                    </form>
+                    <form action={deleteAssessmentCategoryPermanently}>
+                      <input type="hidden" name="id" value={category.id} />
+                      <input
+                        type="hidden"
+                        name="returnTo"
+                        value="/nilai/kategori"
+                      />
+                      <ConfirmSubmit
+                        variant="ghost"
+                        size="sm"
+                        className="text-red-600 hover:bg-red-50 hover:text-red-700"
+                        message={`Hapus permanen kategori ${category.name}? Hanya berhasil jika belum dipakai asesmen.`}
+                      >
+                        Hapus
+                      </ConfirmSubmit>
+                    </form>
                   </div>
                 </TableCell>
               </TableRow>

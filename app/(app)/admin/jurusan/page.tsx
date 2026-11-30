@@ -28,7 +28,11 @@ import {
   resolveDirection,
   resolveSort,
 } from "@/lib/pagination";
-import { deleteDepartment, saveDepartment } from "./actions";
+import {
+  deleteDepartment,
+  saveDepartment,
+  setDepartmentStatus,
+} from "./actions";
 
 export const metadata: Metadata = { title: "Jurusan" };
 export const dynamic = "force-dynamic";
@@ -197,6 +201,31 @@ export default async function DepartmentPage({
                     >
                       <DepartmentFields department={department} />
                     </ModalForm>
+                    <form action={setDepartmentStatus}>
+                      <input type="hidden" name="id" value={department.id} />
+                      <input type="hidden" name="returnTo" value={returnTo} />
+                      <input
+                        type="hidden"
+                        name="isActive"
+                        value={department.isActive ? "false" : "true"}
+                      />
+                      <ConfirmSubmit
+                        variant="ghost"
+                        size="sm"
+                        className={
+                          department.isActive
+                            ? "text-red-600 hover:bg-red-50 hover:text-red-700"
+                            : "text-emerald-600 hover:bg-emerald-50 hover:text-emerald-700"
+                        }
+                        message={
+                          department.isActive
+                            ? `Nonaktifkan jurusan ${department.name}? Jurusan dapat diaktifkan kembali.`
+                            : `Aktifkan kembali jurusan ${department.name}?`
+                        }
+                      >
+                        {department.isActive ? "Nonaktifkan" : "Aktifkan"}
+                      </ConfirmSubmit>
+                    </form>
                     <form action={deleteDepartment}>
                       <input type="hidden" name="id" value={department.id} />
                       <input type="hidden" name="returnTo" value={returnTo} />
@@ -204,9 +233,9 @@ export default async function DepartmentPage({
                         variant="ghost"
                         size="sm"
                         className="text-red-600 hover:bg-red-50 hover:text-red-700"
-                        message={`Nonaktifkan jurusan ${department.name}?`}
+                        message={`Hapus permanen jurusan ${department.name}? Hanya berhasil jika belum punya kelas.`}
                       >
-                        Nonaktifkan
+                        Hapus
                       </ConfirmSubmit>
                     </form>
                   </div>

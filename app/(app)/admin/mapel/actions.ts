@@ -5,7 +5,8 @@ import { redirect } from "next/navigation";
 
 import {
   createSubject,
-  softDeleteSubject,
+  deleteSubject as deleteSubjectRecord,
+  setSubjectActive,
   updateSubject,
 } from "@/data-access/master";
 import { assertPermission } from "@/lib/dal";
@@ -52,13 +53,38 @@ export async function saveSubject(
   );
 }
 
-export async function deleteSubject(formData: FormData) {
+export async function setSubjectStatus(formData: FormData) {
+  const isActive = formData.get("isActive") === "true";
   try {
-    await assertPermission("manage:master_data");
-    await softDeleteSubject(String(formData.get("id")));
+    const user = await assertPermission("manage:master_data");
+    await setSubjectActive(String(formData.get("id")), isActive, user.id);
   } catch (error) {
     redirect(redirectWithFlash(formData, PATH, "error", errorMessage(error)));
   }
   revalidatePath(PATH);
-  redirect(redirectWithFlash(formData, PATH, "success", "Mapel dinonaktifkan."));
+  revalidatePath("/guru-mapel");
+  revalidatePath("/kurikulum");
+  redirect(
+    redirectWithFlash(
+      formData,
+      PATH,
+      "success",
+      `Mapel ${isActive ? "diaktifkan" : "dinonaktifkan"}.`,
+    ),
+  );
+}
+
+export async function deleteSubject(formData: FormData) {
+  try {
+    const user = await assertPermission("manage:master_data");
+    await deleteSubjectRecord(String(formData.get("id")), user.id);
+  } catch (error) {
+    redirect(redirectWithFlash(formData, PATH, "error", errorMessage(error)));
+  }
+  revalidatePath(PATH);
+  revalidatePath("/guru-mapel");
+  revalidatePath("/kurikulum");
+  redirect(
+    redirectWithFlash(formData, PATH, "success", "Mapel dihapus permanen."),
+  );
 }
