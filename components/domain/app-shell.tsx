@@ -35,6 +35,10 @@ import {
 } from "lucide-react";
 
 import { Button, buttonVariants } from "@/components/ui/button";
+import {
+  HelpPopover,
+  type HelpContent,
+} from "@/components/ui/help-popover";
 import { Logo } from "@/components/domain/logo";
 import type { Role } from "@/db/schema/enums";
 import { hasPermission } from "@/lib/permissions";
@@ -211,6 +215,238 @@ const pageTitles: Record<string, string> = {
   "/akun/password": "Ubah Password",
 };
 
+const navHints: Record<string, string> = {
+  "/dashboard": "Ringkasan aktivitas akademik dan pintasan cepat.",
+  "/jadwal": "Kalender jadwal, atur jam, dan salin jadwal antar semester.",
+  "/jurnal": "Catat jurnal mengajar dan pantau keterisian.",
+  "/nilai": "Input dan kelola nilai siswa per kelas dan mapel.",
+  "/rekap/absensi": "Rekap kehadiran siswa dari jurnal dan absensi.",
+  "/kurikulum": "Atur mapel dan JP per kelas untuk tahun ajaran.",
+  "/jadwal/generate": "Susun pratinjau jadwal otomatis lalu commit.",
+  "/kalender-akademik": "Atur libur dan kegiatan yang memengaruhi jurnal.",
+  "/nilai/skema": "Bobot absensi, formatif, dan sumatif.",
+  "/nilai/kategori": "Kategori asesmen untuk pengelompokan nilai.",
+  "/guru-mapel": "Petakan guru ke mapel yang boleh diajar.",
+  "/promosi": "Atur aturan dan jalankan naik kelas.",
+  "/audit": "Riwayat perubahan data penting.",
+  "/admin/tahun-ajaran": "Kelola tahun ajaran dan semester aktif.",
+  "/admin/jurusan": "Kelola jurusan atau program keahlian.",
+  "/admin/kelas": "Kelola kelas per tahun ajaran.",
+  "/admin/mapel": "Kelola daftar mata pelajaran.",
+  "/admin/guru": "Kelola data guru dan akunnya.",
+  "/admin/siswa": "Kelola data siswa.",
+  "/admin/enrollment": "Daftarkan siswa ke kelas per tahun ajaran.",
+  "/jadwal/jam": "Atur hari aktif dan susunan jam per semester.",
+};
+
+const pageHelp: Record<string, HelpContent> = {
+  "/dashboard": {
+    title: "Dashboard",
+    summary: "Ringkasan aktivitas akademik dan pintasan cepat.",
+    points: [
+      "Menampilkan ringkasan jadwal, jurnal, dan data penting sesuai peran Anda.",
+      "Gunakan menu di kiri untuk berpindah ke modul lain.",
+    ],
+  },
+  "/jadwal": {
+    title: "Jadwal Mengajar",
+    summary: "Kalender jadwal, pengaturan jam, dan salin antar semester.",
+    points: [
+      "Pilih semester untuk melihat kalender dan jadwal kelas atau guru.",
+      "Tombol Salin Jadwal menyalin susunan jam dan/atau jadwal dari semester sebelumnya.",
+      "Kelas tujuan dipetakan mengikuti kenaikan tingkat; jalankan Naik Kelas lebih dulu bila perlu.",
+    ],
+  },
+  "/jadwal/jam": {
+    title: "Jam Pelajaran & Istirahat",
+    summary: "Hari aktif dan susunan jam berlaku per semester.",
+    points: [
+      "Setiap semester punya hari aktif dan jam sendiri; kurikulum (mapel/JP) tetap per tahun ajaran.",
+      "Gunakan Salin Jam dari Semester Lain saat semester ini belum punya jam.",
+      "Salin dari Hari Lain menyalin susunan jam dalam semester yang sama.",
+      "Jam bertipe Istirahat/Ibadah tidak memakai nomor jam pelajaran.",
+    ],
+  },
+  "/jadwal/generate": {
+    title: "Generate Jadwal",
+    summary: "Pratinjau jadwal otomatis dari kurikulum dan jam semester.",
+    points: [
+      "Generator memakai JP mapel, pembagian guru, hari aktif, dan jam semester terpilih.",
+      "Draft tidak mengubah jadwal sampai Anda menekan Commit ke Jadwal.",
+      "Bila kapasitas 0 JP, atur atau salin jam pelajaran semester tersebut lebih dulu.",
+      "Baris yang bentrok saat commit akan dilewati dan dilaporkan.",
+    ],
+  },
+  "/kurikulum": {
+    title: "Kurikulum Kelas",
+    summary: "Mapel dan JP per kelas, dipakai dua semester dalam tahun ajaran.",
+    points: [
+      "Kurikulum disimpan per tahun ajaran dan berlaku untuk GANJIL dan GENAP.",
+      "Atur JP mapel lalu bagi JP ke guru; total JP guru harus sama dengan JP mapel.",
+      "Gunakan impor untuk mengisi banyak baris sekaligus.",
+    ],
+  },
+  "/jurnal": {
+    title: "Jurnal",
+    summary: "Jurnal mengajar dan monitoring keterisian.",
+    points: [
+      "Jurnal dicatat per pertemuan berdasarkan jadwal yang berlaku.",
+      "Tanggal yang terdampak event kalender dapat dikecualikan dari monitoring.",
+    ],
+  },
+  "/nilai": {
+    title: "Penilaian",
+    summary: "Input dan kelola nilai siswa.",
+    points: [
+      "Nilai dihitung dari asesmen dan absensi sesuai skema nilai semester.",
+      "Nilai final menyimpan snapshot bobot agar rapor tidak berubah.",
+    ],
+  },
+  "/nilai/rekap": {
+    title: "Rekap Nilai Kelas",
+    summary: "Matriks nilai akhir seluruh mapel per kelas untuk input rapor.",
+    points: [
+      "Menampilkan nilai akhir semua mapel satu kelas (baris siswa, kolom mapel).",
+      "Nilai diambil dari snapshot finalisasi; sel kuning berarti mapel belum final.",
+      "Admin/Waka bisa memilih semua kelas; wali kelas hanya kelasnya.",
+      "Unduh Excel berisi sheet Rekap Nilai, Status Finalisasi, dan Detail Komponen.",
+    ],
+  },
+  "/rekap/absensi": {
+    title: "Rekap Absensi",
+    summary: "Rekap kehadiran siswa.",
+    points: [
+      "Rekap berasal dari absensi jurnal dan status kehadiran siswa.",
+      "Filter kelas dan semester untuk melihat periode tertentu.",
+    ],
+  },
+  "/kalender-akademik": {
+    title: "Kalender Akademik",
+    summary: "Libur dan kegiatan per semester.",
+    points: [
+      "Event yang menandai libur tidak dihitung pada monitoring jurnal.",
+      "Rentang event harus di dalam semester dan tidak tumpang tindih.",
+    ],
+  },
+  "/nilai/skema": {
+    title: "Skema Nilai",
+    summary: "Bobot penilaian per semester dan mapel.",
+    points: [
+      "Total bobot absensi, formatif, dan sumatif harus 100%.",
+      "Bila belum diatur, aplikasi memakai bobot default.",
+    ],
+  },
+  "/nilai/kategori": {
+    title: "Kategori Nilai",
+    summary: "Kategori asesmen.",
+    points: [
+      "Kategori mengelompokkan asesmen untuk perhitungan nilai.",
+      "Nama kategori harus unik untuk setiap mode.",
+    ],
+  },
+  "/guru-mapel": {
+    title: "Mapping Guru–Mapel",
+    summary: "Menentukan mapel yang boleh diajar tiap guru.",
+    points: [
+      "Generator dan penambahan jadwal menolak guru yang belum dipetakan ke mapel.",
+      "Lengkapi mapping sebelum menyusun jadwal.",
+    ],
+  },
+  "/promosi": {
+    title: "Naik Kelas",
+    summary: "Aturan dan proses kenaikan kelas antar tahun ajaran.",
+    points: [
+      "Tentukan aturan promosi dari kelas asal ke kelas tujuan.",
+      "Commit batch promosi memindahkan enrollment siswa ke tahun ajaran tujuan.",
+    ],
+  },
+  "/audit": {
+    title: "Audit Log",
+    summary: "Riwayat perubahan data penting.",
+    points: [
+      "Setiap aksi mutasi penting dicatat beserta aktor dan ringkasan payload.",
+      "Gunakan untuk menelusuri perubahan data.",
+    ],
+  },
+  "/admin/tahun-ajaran": {
+    title: "Tahun Ajaran",
+    summary: "Tahun ajaran dan semester.",
+    points: [
+      "Hanya satu tahun ajaran dan satu semester yang aktif.",
+      "Semester aktif harus berada pada tahun ajaran aktif.",
+      "Kelas dan kurikulum disusun per tahun ajaran.",
+    ],
+  },
+  "/admin/jurusan": {
+    title: "Jurusan",
+    summary: "Program keahlian atau jurusan.",
+    points: [
+      "Jurusan dipakai saat membuat kelas dan label kelas.",
+      "Nonaktifkan agar histori tetap aman.",
+    ],
+  },
+  "/admin/kelas": {
+    title: "Kelas",
+    summary: "Kelas per tahun ajaran.",
+    points: [
+      "Kelas terikat pada satu tahun ajaran dan jurusan.",
+      "Kelas menjadi acuan kurikulum, jadwal, dan enrollment.",
+    ],
+  },
+  "/admin/mapel": {
+    title: "Mapel",
+    summary: "Daftar mata pelajaran.",
+    points: [
+      "Mapel dipakai di kurikulum, jadwal, dan penilaian.",
+      "Nonaktifkan mapel yang tidak dipakai tanpa menghapus histori.",
+    ],
+  },
+  "/admin/guru": {
+    title: "Guru",
+    summary: "Data guru dan akun.",
+    points: [
+      "Akun guru dipakai untuk login dan pembagian JP.",
+      "Atur peran guru melalui pengelolaan akun.",
+    ],
+  },
+  "/admin/siswa": {
+    title: "Siswa",
+    summary: "Data siswa.",
+    points: [
+      "Siswa dihubungkan ke kelas melalui Enrollment per tahun ajaran.",
+      "Nonaktifkan siswa agar data historis tetap tersimpan.",
+    ],
+  },
+  "/admin/enrollment": {
+    title: "Enrollment",
+    summary: "Pendaftaran siswa ke kelas.",
+    points: [
+      "Satu siswa hanya memiliki satu enrollment aktif per tahun ajaran.",
+      "Enrollment menjadi dasar absensi dan nilai.",
+    ],
+  },
+};
+
+function resolvePageHelp(
+  pathname: string,
+  activeItem?: NavItem,
+): HelpContent | null {
+  if (pageHelp[pathname]) return pageHelp[pathname];
+  const prefix = Object.keys(pageHelp)
+    .filter((key) => pathname.startsWith(`${key}/`))
+    .sort((a, b) => b.length - a.length)[0];
+  if (prefix) return pageHelp[prefix];
+  if (activeItem) {
+    const hint = navHints[activeItem.href];
+    return {
+      title: activeItem.label,
+      summary: hint,
+      points: hint ? [hint] : [],
+    };
+  }
+  return null;
+}
+
 function isActive(pathname: string, href: string) {
   if (pathname === href) return true;
   if (href === "/jadwal") {
@@ -262,6 +498,7 @@ export function AppShell({
   const displayName = user.name ?? user.email ?? "Pengguna";
   const label = user.roles.map((role) => roleLabels[role]).join(" · ");
   const pageTitle = pageTitles[pathname] ?? activeItem?.label ?? "Dashboard";
+  const help = resolvePageHelp(pathname, activeItem);
 
   useEffect(() => {
     if (!userMenuOpen) return;
@@ -333,7 +570,7 @@ export function AppShell({
                         onClick={() => setOpen(false)}
                         aria-current={active ? "page" : undefined}
                         aria-label={compact ? item.label : undefined}
-                        title={compact ? item.label : undefined}
+                        title={navHints[item.href] ?? item.label}
                         className={cn(
                           "group flex items-center rounded-lg text-sm font-medium transition-colors",
                           compact
@@ -487,9 +724,12 @@ export function AppShell({
             <p className="text-[11px] font-medium uppercase tracking-wider text-slate-400">
               SiJAR
             </p>
-            <p className="truncate text-sm font-semibold text-slate-800">
-              {pageTitle}
-            </p>
+            <div className="flex min-w-0 items-center gap-1.5">
+              <p className="truncate text-sm font-semibold text-slate-800">
+                {pageTitle}
+              </p>
+              {help ? <HelpPopover {...help} /> : null}
+            </div>
           </div>
 
           <div className="relative" ref={userMenuRef}>

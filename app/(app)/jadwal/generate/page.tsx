@@ -26,6 +26,7 @@ import { PageHeader } from "@/components/ui/page-header";
 import { StatCard } from "@/components/ui/stat-card";
 import { SubmitButton } from "@/components/ui/submit-button";
 import {
+  TABLE_SCROLL_CLASS,
   Table,
   TableBody,
   TableCell,
@@ -194,7 +195,15 @@ export default async function GenerateSchedulePage({
                     key={`${warning.level}-${index}`}
                     variant={warning.level === "error" ? "danger" : "warning"}
                   >
-                    {warning.message}
+                    <span>{warning.message}</span>
+                    {warning.code ? (
+                      <Link
+                        href={`/jadwal/jam?semesterId=${selectedSemester.id}`}
+                        className="mt-1 inline-flex text-sm font-semibold underline underline-offset-2"
+                      >
+                        Atur / salin jam pelajaran
+                      </Link>
+                    ) : null}
                   </Alert>
                 ))}
               </div>
@@ -380,8 +389,8 @@ export default async function GenerateSchedulePage({
                         icon={<CalendarClock className="h-8 w-8" />}
                       />
                     ) : (
-                      <Table>
-                        <TableHeader>
+                      <Table containerClassName={TABLE_SCROLL_CLASS}>
+                        <TableHeader sticky>
                           <TableRow>
                             <TableHead>Hari</TableHead>
                             <TableHead>Jam</TableHead>
@@ -432,8 +441,8 @@ export default async function GenerateSchedulePage({
                 icon={<CalendarClock className="h-8 w-8" />}
               />
             ) : (
-              <Table>
-                <TableHeader>
+              <Table containerClassName={TABLE_SCROLL_CLASS}>
+                <TableHeader sticky>
                   <TableRow>
                     <TableHead>Waktu</TableHead>
                     <TableHead>Status</TableHead>

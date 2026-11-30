@@ -17,6 +17,7 @@ import { Input, Textarea } from "@/components/ui/form";
 import { PageHeader } from "@/components/ui/page-header";
 import { StatCard } from "@/components/ui/stat-card";
 import {
+  TABLE_SCROLL_CLASS,
   Table,
   TableBody,
   TableCell,
@@ -130,8 +131,8 @@ export default async function AssessmentGradePage({
             <input type="hidden" name="classId" value={detail.assessment.classId} />
             <input type="hidden" name="subjectId" value={detail.assessment.subjectId} />
 
-            <Table>
-              <TableHeader>
+            <Table containerClassName={TABLE_SCROLL_CLASS}>
+              <TableHeader sticky>
                 <TableRow>
                   <TableHead>Siswa</TableHead>
                   <TableHead>Nilai</TableHead>

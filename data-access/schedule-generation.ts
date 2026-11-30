@@ -38,6 +38,7 @@ import { classLabel } from "@/lib/utils";
 
 export type ReadinessWarning = {
   level: "error" | "warning";
+  code?: "NO_CAPACITY" | "DAY_NO_LESSON";
   message: string;
 };
 
@@ -397,22 +398,35 @@ function buildReadiness(data: GenerationData): GenerationReadiness {
     });
   }
 
-  const daysWithoutLesson = data.activeDays.filter(
-    (day) => day.lessonPeriods.length === 0,
-  );
-  if (daysWithoutLesson.length > 0) {
+  const hasCapacity = capacity > 0;
+  if (data.activeDays.length > 0 && !hasCapacity) {
     warnings.push({
-      level: "warning",
-      message: `Hari ${daysWithoutLesson
-        .map((day) => day.label)
-        .join(", ")} belum memiliki jam pelajaran.`,
+      level: "error",
+      code: "NO_CAPACITY",
+      message:
+        "Belum ada jam pelajaran (LESSON) pada hari aktif. Atur atau salin susunan jam di menu Jam Pelajaran sebelum membuat jadwal.",
     });
+  }
+
+  if (hasCapacity) {
+    const daysWithoutLesson = data.activeDays.filter(
+      (day) => day.lessonPeriods.length === 0,
+    );
+    if (daysWithoutLesson.length > 0) {
+      warnings.push({
+        level: "warning",
+        code: "DAY_NO_LESSON",
+        message: `Hari ${daysWithoutLesson
+          .map((day) => day.label)
+          .join(", ")} belum memiliki jam pelajaran.`,
+      });
+    }
   }
 
   const classDemand = data.classes.map((row) => {
     const required = classRequired.get(row.id) ?? 0;
     const ok = required <= capacity;
-    if (!ok) {
+    if (!ok && hasCapacity) {
       warnings.push({
         level: "warning",
         message: `Kebutuhan JP ${row.label} (${required}) melebihi kapasitas minggu (${capacity}).`,
@@ -424,7 +438,7 @@ function buildReadiness(data: GenerationData): GenerationReadiness {
   const teacherDemand = [...teacherRequired.entries()].map(
     ([teacherId, value]) => {
       const ok = value.required <= capacity;
-      if (!ok) {
+      if (!ok && hasCapacity) {
         warnings.push({
           level: "warning",
           message: `Beban guru ${value.name} (${value.required} JP) melebihi kapasitas minggu (${capacity}).`,

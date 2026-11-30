@@ -3,6 +3,7 @@ import Link from "next/link";
 import {
   ClipboardCheck,
   ClipboardList,
+  FileSpreadsheet,
   Plus,
   Tags,
   Users,
@@ -16,6 +17,7 @@ import { Field, Select } from "@/components/ui/form";
 import { PageHeader } from "@/components/ui/page-header";
 import { StatCard } from "@/components/ui/stat-card";
 import {
+  TABLE_SCROLL_CLASS,
   Table,
   TableBody,
   TableCell,
@@ -72,6 +74,15 @@ export default async function GradingPage({
         description="Input asesmen formatif dan sumatif, hitung nilai rapor dari komponen absensi, formatif, dan sumatif."
         actions={
           <>
+            {hasPermission(user.roles, "read:rapor") ? (
+              <Link
+                href="/nilai/rekap"
+                className={buttonVariants({ variant: "secondary" })}
+              >
+                <FileSpreadsheet className="h-4 w-4" />
+                Rekap Nilai Kelas
+              </Link>
+            ) : null}
             {hasPermission(user.roles, "manage:grading_scheme") ? (
               <Link
                 href="/nilai/skema"
@@ -167,8 +178,8 @@ export default async function GradingPage({
             Daftar Kelas-Mapel
             <Badge variant="neutral">{scopes.length}</Badge>
           </h2>
-          <Table>
-            <TableHeader>
+          <Table containerClassName={TABLE_SCROLL_CLASS}>
+            <TableHeader sticky>
               <TableRow>
                 <TableHead>Kelas</TableHead>
                 <TableHead>Mapel</TableHead>

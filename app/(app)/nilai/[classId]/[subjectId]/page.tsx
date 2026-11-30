@@ -31,6 +31,7 @@ import { ModalForm } from "@/components/ui/modal-form";
 import { PageHeader } from "@/components/ui/page-header";
 import { StatCard } from "@/components/ui/stat-card";
 import {
+  TABLE_SCROLL_CLASS,
   Table,
   TableBody,
   TableCell,
@@ -455,8 +456,8 @@ export default async function GradingScopePage({
               Belum ada siswa aktif pada kelas ini.
             </p>
           ) : (
-            <Table>
-              <TableHeader>
+            <Table containerClassName={TABLE_SCROLL_CLASS}>
+              <TableHeader sticky>
                 <TableRow>
                   <TableHead>Siswa</TableHead>
                   <TableHead>Formatif</TableHead>

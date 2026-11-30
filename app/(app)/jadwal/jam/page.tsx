@@ -30,13 +30,17 @@ import { PageHeader } from "@/components/ui/page-header";
 import { SearchField } from "@/components/ui/search-field";
 import { getActiveSemester, listSemesters } from "@/data-access/master";
 import { listSemesterDays } from "@/data-access/semester-days";
-import { listTimeSlots } from "@/data-access/time-slots";
+import {
+  listSemesterTimeSlotCounts,
+  listTimeSlots,
+} from "@/data-access/time-slots";
 import { DAY_NAMES, TIME_SLOT_KIND_LABELS } from "@/db/schema/enums";
 import { requirePagePermission } from "@/lib/dal";
 import { buildListHref } from "@/lib/pagination";
 import { cn } from "@/lib/utils";
 import {
   copyTimeSlotsFromDayAction,
+  copyTimeSlotsFromSemesterAction,
   removeTimeSlot,
   saveSemesterDays,
   saveTimeSlot,
@@ -150,9 +154,10 @@ export default async function TimeSlotPage({
       ? params.kind
       : undefined;
 
-  const [semesters, activeSemester] = await Promise.all([
+  const [semesters, activeSemester, slotCounts] = await Promise.all([
     listSemesters(),
     getActiveSemester(),
+    listSemesterTimeSlotCounts(),
   ]);
 
   const selectedSemester =
@@ -179,6 +184,14 @@ export default async function TimeSlotPage({
   const copySources = activeDays.filter(
     (day) => day.dayOfWeek !== selectedDay && daysWithSlots.has(day.dayOfWeek),
   );
+  const semesterCopySources = selectedSemester
+    ? semesters.filter(
+        (semester) =>
+          semester.id !== selectedSemester.id &&
+          semester.startDate < selectedSemester.startDate &&
+          (slotCounts.get(semester.id) ?? 0) > 0,
+      )
+    : [];
 
   const filteredSlots = slots.filter((slot) => {
     const matchesKind = kind ? slot.kind === kind : true;
@@ -206,6 +219,45 @@ export default async function TimeSlotPage({
         description="Atur hari aktif dan susunan jam per hari. Setiap hari dapat memiliki jam, istirahat, dan waktu sholat sendiri."
         actions={
           <>
+            {selectedSemester && allSlots.length === 0 && semesterCopySources.length > 0 ? (
+              <ModalForm
+                action={copyTimeSlotsFromSemesterAction}
+                returnTo={returnTo}
+                triggerLabel="Salin Jam dari Semester Lain"
+                triggerIcon={<Copy className="h-4 w-4" />}
+                triggerVariant="secondary"
+                title="Salin Susunan Jam"
+                description="Salin seluruh susunan jam (pelajaran, istirahat, ibadah) dari semester sebelumnya. Semester ini belum memiliki jam."
+                submitLabel="Salin Jam"
+                pendingText="Menyalin..."
+              >
+                <input
+                  type="hidden"
+                  name="targetSemesterId"
+                  value={selectedSemester.id}
+                />
+                <input type="hidden" name="copyTimeSlots" value="true" />
+                <Field
+                  label="Semester sumber"
+                  htmlFor="sourceSemesterId"
+                  name="sourceSemesterId"
+                  required
+                >
+                  <Select
+                    id="sourceSemesterId"
+                    name="sourceSemesterId"
+                    defaultValue={semesterCopySources[0]?.id ?? ""}
+                    required
+                  >
+                    {semesterCopySources.map((semester) => (
+                      <option key={semester.id} value={semester.id}>
+                        {semester.name} — {semester.academicYearName}
+                      </option>
+                    ))}
+                  </Select>
+                </Field>
+              </ModalForm>
+            ) : null}
             {selectedSemester ? (
               <ModalForm
                 action={saveTimeSlot}

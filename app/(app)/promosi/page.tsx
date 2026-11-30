@@ -28,6 +28,7 @@ import { Pagination } from "@/components/ui/pagination";
 import { SearchField } from "@/components/ui/search-field";
 import { SortableHead } from "@/components/ui/sortable-head";
 import {
+  TABLE_SCROLL_CLASS,
   Table,
   TableBody,
   TableCell,
@@ -308,8 +309,8 @@ export default async function PromotionPage({
             </Alert>
           ) : null}
 
-          <Table>
-            <TableHeader>
+          <Table containerClassName={TABLE_SCROLL_CLASS}>
+            <TableHeader sticky>
               <TableRow>
                 <TableHead>Kelas Asal</TableHead>
                 <TableHead>Aksi</TableHead>

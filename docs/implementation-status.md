@@ -29,8 +29,9 @@ Dokumen ini mencatat apa yang sudah diimplementasikan, apa yang belum, dan batas
 | Generator jadwal | ✅ | Readiness, engine greedy + randomized restart, draft `schedule_runs`, pratinjau/commit/cancel |
 | Kalender akademik | ✅ | `semester_calendar_events` rentang tanggal, validasi overlap, state libur di dashboard & monitoring |
 | Penilaian siswa | ✅ P0 | Kategori asesmen bermode wajib, skema bobot per semester + mapel, asesmen formatif/sumatif dengan filter kategori, grid nilai, rekap komponen, finalisasi snapshot, lock/unlock, audit, unduh nilai akhir `.xlsx` setelah `FINAL`/`LOCKED` |
-| Rapor atau akses siswa/orang tua | ❌ P1 | Snapshot `final_grades` tersedia; halaman rapor khusus dan akses siswa/orang tua belum dibuat |
-| Copy jadwal & jam | ✅ P1 | Pilih semester sumber, salin jam per hari jika tujuan kosong, mapping kelas naik tingkat, lewati bentrok, audit |
+| Rapor atau akses siswa/orang tua | ⛔ di luar scope | Rapor dicetak/diinput di luar aplikasi; aplikasi menyediakan rekap nilai akhir per kelas untuk input rapor. Akses siswa/orang tua tidak diperlukan. |
+| Rekap nilai per kelas (export rapor) | ✅ P1 | Matriks nilai akhir semua mapel per kelas dari snapshot finalisasi, sheet Status Finalisasi + Detail Komponen, akses Admin/Waka (semua kelas) dan wali kelas (kelasnya), unduh `.xlsx` |
+| Copy jadwal & jam | ✅ P1 | Pilih semester sumber, salin jam per hari jika tujuan kosong, mapping kelas naik tingkat, lewati bentrok, audit; shortcut salin jam dari semester lain di `/jadwal/jam` saat semester tujuan belum punya jam |
 | Kalender jadwal responsif | ✅ | Grid baris per hari; setiap hari memakai susunan jamnya sendiri; tab hari mobile; pemilih kelas/guru |
 | Jurnal + absensi atomik | ✅ | Satu transaksi, exception-based attendance |
 | Dashboard guru | ✅ | Jadwal hari ini + status jurnal |
@@ -42,9 +43,11 @@ Dokumen ini mencatat apa yang sudah diimplementasikan, apa yang belum, dan batas
 | Responsive AppShell | ✅ | Sidebar desktop, drawer mobile |
 | Branding & ikon aplikasi | ✅ | Logo SVG (mark + lockup), favicon ICO, apple-touch-icon, ikon PWA 192/512 + maskable, manifest, integrasi sidebar/login |
 | Toast & modal feedback | ✅ | Toast global, form tambah/edit di modal, konfirmasi aksi di modal |
+| Bantuan in-app | ✅ | Tooltip singkat pada menu sidebar + popover "Cara kerja halaman ini" di header untuk tiap halaman |
 | Cache Components | ⛔ sengaja dimatikan | Dashboard dynamic |
 | Pencarian, filter, sorting server-side | ✅ | Master, jadwal, jurnal, rekap, audit, promosi |
 | Pagination server-side + per-page | ✅ | Default 20, opsi 10/20/50/100 |
+| Tabel non-paginated tinggi terbatas | ✅ | Max-height `65vh` + sticky header pada daftar kehadiran jurnal, rekap nilai, input nilai asesmen, daftar kelas-mapel, kurikulum, kalender, pratinjau promosi, pratinjau generate jadwal, dan rekap per kelas |
 | Grouping daftar | ✅ | Jadwal per hari, jurnal per tanggal, rekap per kelas, jam per jenis |
 | Bulk aksi | ✅ | Enrollment massal + ubah status massal; mapping mapel massal; status aktif/nonaktif siswa massal |
 | Import Excel siswa | ✅ P1 | Template `.xlsx` + kolom Kelas opsional, import siswa + enrollment transaksional, validasi baris, audit |
@@ -92,6 +95,7 @@ Dokumen ini mencatat apa yang sudah diimplementasikan, apa yang belum, dan batas
 - `db/seed-data/kurikulum-2026-2027.ts` — data normalisasi JP mapel 2026/2027 (hasil olah `JUMLAH MAPEL.xlsx`).
 - `lib/excel/attendance-recap.ts` — builder workbook laporan analitik rekap absensi (ringkasan, per kelas, per mapel, kelas–mapel, detail siswa, siswa–mapel, metodologi).
 - `lib/excel/final-grades.ts` — builder workbook daftar nilai akhir rapor dari snapshot `final_grades`.
+- `lib/excel/final-grades-matrix.ts` — builder workbook rekap nilai per kelas (Rekap Nilai, Status Finalisasi, Detail Komponen).
 - `app/(app)/admin/siswa/template/route.ts` — unduh template import siswa.
 - `app/(app)/kurikulum/template/route.ts` — unduh template import kurikulum.
 - `app/(app)/rekap/absensi/export/route.ts` — unduh laporan rekap absensi `.xlsx`.
@@ -104,10 +108,10 @@ Dokumen ini mencatat apa yang sudah diimplementasikan, apa yang belum, dan batas
 - `data-access/time-slots.ts` — susunan jam per hari, istirahat, sholat, validasi overlap, seed/salin per hari.
 - `data-access/semester-days.ts` — hari aktif per semester + proteksi nonaktif hari berjadwal.
 - `data-access/curriculum.ts` — JP mapel per kelas, pembagian guru, validasi total JP.
-- `data-access/grading.ts` — kategori, skema bobot, asesmen, grid nilai, rekap komponen, absensi, finalisasi/lock/unlock.
+- `data-access/grading.ts` — kategori, skema bobot, asesmen, grid nilai, rekap komponen, absensi, finalisasi/lock/unlock, rekap nilai per kelas (matriks untuk rapor).
 - `lib/grading/calculate.ts` — rumus murni nilai formatif/sumatif/absensi/final.
 - `lib/validators/grading.ts` — schema Zod kategori, skema, asesmen, nilai, finalisasi/unlock.
-- `data-access/schedule-generation.ts` — readiness, draft run, commit/cancel, validasi ulang saat commit.
+- `data-access/schedule-generation.ts` — readiness, draft run, commit/cancel, validasi ulang saat commit; kapasitas 0 JP ditandai error agar generate tidak jalan tanpa jam.
 - `data-access/calendar.ts` — event libur/ujian, lookup tanggal, hitung jurnal dalam rentang.
 - `data-access/journals.ts` — simpan jurnal, detail, rekap (paged, total, per kelas, analitik per kelas/mapel/siswa).
 - `data-access/promotions.ts` — pratinjau, commit, cancel, riwayat.
@@ -116,7 +120,7 @@ Dokumen ini mencatat apa yang sudah diimplementasikan, apa yang belum, dan batas
 
 ### UI
 
-- `components/ui/*` — primitives lokal: button, card, form, badge, table, alert, stat, action-form, confirm-submit, submit-button, toast, flash-toast, modal, modal-form, filter-bar, search-field, sortable-head, sort-links, pagination, list-query-hidden.
+- `components/ui/*` — primitives lokal: button, card, form, badge, table, alert, stat, action-form, confirm-submit, submit-button, toast, flash-toast, modal, modal-form, filter-bar, search-field, sortable-head, sort-links, pagination, list-query-hidden. `Table` mendukung `containerClassName`/`TABLE_SCROLL_CLASS` (max-height) dan `TableHeader sticky`.
 - `components/domain/logo.tsx` — `LogoMark` dan `Logo` (mark + wordmark) untuk sidebar dan login.
 - `public/brand/*` — sumber SVG logo; `public/icons/*` — ikon PWA turunan; `app/icon.svg`, `app/favicon.ico`, `app/apple-icon.png`, `app/manifest.ts`.
 - `lib/pagination.ts` — parse page/perPage/sort, normalisasi metadata pagination, builder URL list.
@@ -131,7 +135,7 @@ Dokumen ini mencatat apa yang sudah diimplementasikan, apa yang belum, dan batas
 - `scripts/export-kurikulum-import.ts` & `scripts/import-kurikulum.ts` — generator file import dan eksekusi import data 2026/2027.
 - `app/(app)/jadwal/generate/*` — halaman + action readiness, pratinjau, commit/cancel.
 - `app/(app)/kalender-akademik/*` — halaman + action event kalender dan aksi cepat tandai libur.
-- `app/(app)/nilai/*` — daftar nilai, detail asesmen, grid input, skema, kategori, action finalisasi/lock.
+- `app/(app)/nilai/*` — daftar nilai, detail asesmen, grid input, skema, kategori, action finalisasi/lock, rekap nilai per kelas + export.
 - `components/domain/assessment-fields.tsx` — form asesmen client dengan filter kategori per mode.
 - `lib/grading/calculate.ts` — perhitungan nilai murni.
 - `drizzle/0003_grading_assessment.sql` — migration tabel penilaian.
@@ -158,6 +162,8 @@ Dokumen ini mencatat apa yang sudah diimplementasikan, apa yang belum, dan batas
 | `/nilai/[classId]/[subjectId]` | guru pengampu, wali kelas, Admin, Waka |
 | `/nilai/[classId]/[subjectId]/export` | route handler Excel nilai akhir (`.xlsx`, hanya `FINAL`/`LOCKED`) |
 | `/nilai/asesmen/[assessmentId]` | guru pengampu, Admin (Waka read-only kecuali mengajar) |
+| `/nilai/rekap` | Admin/Waka (semua kelas) & wali kelas (kelasnya) — `read:rapor` + kepemilikan |
+| `/nilai/rekap/export` | route handler Excel rekap nilai per kelas (`.xlsx`) |
 | `/nilai/skema` | Admin, Waka (`manage:grading_scheme`) |
 | `/nilai/kategori` | Admin, Waka (`manage:assessment_categories`) |
 | `/rekap/absensi` | semua (guru: kelas diajar) |
@@ -256,10 +262,10 @@ Seed sudah dijalankan pada database yang terhubung. Sebelum pilot, uji:
 18. **Dependency major tertunda**: `typescript` (5 → 7) dan `eslint` (9 → 10) belum di-upgrade karena butuh migrasi konfigurasi dan verifikasi terpisah. `next-auth` tetap di v5 beta (bukan v4 stable) sesuai keputusan arsitektur.
 19. **Penilaian — remedial**: kolom `remedial_score` sudah ada, tetapi belum dipakai dalam rumus nilai akhir dan belum ada UI input remedial.
 20. **Penilaian — predikat/deskripsi**: `kktp` tersimpan di skema, tetapi predikat dan deskripsi rapor belum dihitung/diisi otomatis.
-21. **Penilaian — rapor**: snapshot `final_grades` tersedia, tetapi halaman rapor siswa/kelas, cetak PDF, dan akses siswa/orang tua belum dibuat.
+21. **Penilaian — rapor**: cetak/PDF rapor dan akses siswa/orang tua di luar scope. Aplikasi menyediakan **rekap nilai akhir per kelas** (`/nilai/rekap`) sebagai sumber input rapor eksternal.
 22. **Penilaian — absensi**: total sesi dihitung dari seluruh jurnal kelas-mapel pada semester. Siswa yang masuk di tengah semester dapat memiliki angka kehadiran lebih rendah karena sesi sebelum enrollment ikut dihitung.
 23. **Penilaian — co-teaching**: satu asesmen memiliki satu `teacher_id`; guru tim belum didukung penuh. Waka/Admin dapat memfinalisasi, tetapi input nilai mengikuti jadwal masing-masing guru.
-24. **Penilaian — import/export**: import nilai Excel dan rekap semua mapel per kelas (wali kelas) belum tersedia; export nilai akhir per kelas-mapel sudah tersedia dan hanya untuk snapshot `FINAL`/`LOCKED`.
+24. **Penilaian — import/export**: import nilai Excel belum tersedia; **rekap semua mapel per kelas** tersedia via `/nilai/rekap` (matriks nilai akhir + status finalisasi + detail komponen). Export nilai akhir per kelas-mapel tetap tersedia dan hanya untuk snapshot `FINAL`/`LOCKED`.
 25. **Penilaian — testing**: rumus sudah dipisah di `lib/grading/calculate.ts`; unit test otomatis belum ditambahkan.
 
 ---
@@ -277,7 +283,7 @@ Seed sudah dijalankan pada database yang terhubung. Sebelum pilot, uji:
 9. Tambah seleksi massal lintas halaman dan export hasil filter pada tabel master.
 10. Tambah unit test untuk `lib/schedule-generator/engine.ts` dan data-access kurikulum/kalender.
 11. Tambah unit test rumus penilaian (`lib/grading/calculate.ts`) untuk bobot, komponen kosong, kebijakan absensi, dan pembulatan.
-12. Tambah halaman rapor siswa/kelas + predikat/deskripsi + export PDF/Excel.
+12. (Di luar scope) Halaman rapor siswa/kelas, predikat/deskripsi, cetak PDF, dan akses orang tua. Aplikasi berhenti pada rekap nilai akhir per kelas untuk input rapor eksternal (`/nilai/rekap`).
 13. Tambah import nilai, rekap semua mapel per kelas untuk wali kelas, dan dukungan guru tim (co-teaching) bila dibutuhkan.
 14. Evaluasi remedial otomatis dan integrasi nilai ke promosi/kelulusan setelah kebijakan sekolah final.
 

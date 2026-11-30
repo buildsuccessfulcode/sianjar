@@ -75,6 +75,19 @@ export async function listTimeSlotsForDay(
   return listTimeSlots(semesterId, dayOfWeek);
 }
 
+export async function listSemesterTimeSlotCounts() {
+  const rows = await getDb()
+    .select({
+      semesterId: timeSlots.semesterId,
+      total: count(timeSlots.id),
+    })
+    .from(timeSlots)
+    .groupBy(timeSlots.semesterId);
+  return new Map(
+    rows.map((row) => [row.semesterId, Number(row.total ?? 0)] as const),
+  );
+}
+
 export async function getLessonPeriodsByDay(semesterId: string) {
   const rows = await getDb()
     .select({

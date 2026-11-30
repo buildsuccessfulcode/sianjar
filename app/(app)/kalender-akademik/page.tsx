@@ -16,6 +16,7 @@ import { Checkbox, Field, Input, Select, Textarea } from "@/components/ui/form";
 import { ModalForm } from "@/components/ui/modal-form";
 import { PageHeader } from "@/components/ui/page-header";
 import {
+  TABLE_SCROLL_CLASS,
   Table,
   TableBody,
   TableCell,
@@ -246,8 +247,8 @@ export default async function AcademicCalendarPage({
               icon={<CalendarOff className="h-8 w-8" />}
             />
           ) : (
-            <Table>
-              <TableHeader>
+            <Table containerClassName={TABLE_SCROLL_CLASS}>
+              <TableHeader sticky>
                 <TableRow>
                   <TableHead>Event</TableHead>
                   <TableHead>Jenis</TableHead>

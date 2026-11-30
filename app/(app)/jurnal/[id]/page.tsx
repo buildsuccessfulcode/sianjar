@@ -16,6 +16,7 @@ import {
 import { PageHeader } from "@/components/ui/page-header";
 import { StatCard } from "@/components/ui/stat-card";
 import {
+  TABLE_SCROLL_CLASS,
   Table,
   TableBody,
   TableCell,
@@ -170,8 +171,8 @@ export default async function JournalDetailPage({
             Tidak ada siswa aktif pada kelas ini saat jurnal dibuat.
           </Alert>
         ) : (
-          <Table>
-            <TableHeader>
+          <Table containerClassName={TABLE_SCROLL_CLASS}>
+            <TableHeader sticky>
               <TableRow>
                 <TableHead>No</TableHead>
                 <TableHead>Nama</TableHead>

@@ -22,6 +22,7 @@ import { SearchField } from "@/components/ui/search-field";
 import { SortableHead } from "@/components/ui/sortable-head";
 import { StatCard } from "@/components/ui/stat-card";
 import {
+  TABLE_SCROLL_CLASS,
   Table,
   TableBody,
   TableCell,
@@ -306,10 +307,10 @@ export default async function AttendanceReportPage({
             </CardDescription>
           </CardHeader>
           <CardContent>
-            <div className="overflow-x-auto">
+            <div className={cn("overflow-x-auto", TABLE_SCROLL_CLASS)}>
               <table className="w-full min-w-[640px] border-collapse text-sm">
-                <thead>
-                  <tr className="border-b border-slate-200 text-left text-xs uppercase tracking-wide text-slate-500">
+                <thead className="sticky top-0 z-10 bg-white shadow-[0_1px_0_0_#e2e8f0]">
+                  <tr className="text-left text-xs uppercase tracking-wide text-slate-500">
                     <th className="px-3 py-2">Kelas</th>
                     <th className="px-3 py-2 text-right">Siswa</th>
                     <th className="px-3 py-2 text-right">Sakit</th>

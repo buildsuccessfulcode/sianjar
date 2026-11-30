@@ -10,11 +10,12 @@ import {
   deleteTimeSlot,
   updateTimeSlot,
 } from "@/data-access/time-slots";
+import { copyScheduleData } from "@/data-access/schedules";
 import { updateSemesterDays } from "@/data-access/semester-days";
 import { assertPermission } from "@/lib/dal";
 import { errorMessage, ValidationError } from "@/lib/errors";
 import { resolveReturnTo } from "@/lib/redirect";
-import { timeSlotSchema } from "@/lib/validators/schedule";
+import { scheduleCopySchema, timeSlotSchema } from "@/lib/validators/schedule";
 import type { ActionState } from "@/lib/validators/common";
 
 const PATH = "/jadwal/jam";
@@ -140,6 +141,54 @@ export async function copyTimeSlotsFromDayAction(
       undefined,
       "Susunan jam berhasil disalin.",
       dayOfWeek,
+    ),
+  );
+}
+
+export async function copyTimeSlotsFromSemesterAction(
+  _state: ActionState,
+  formData: FormData,
+): Promise<ActionState> {
+  const targetSemesterId = String(formData.get("targetSemesterId") ?? "");
+  try {
+    const user = await assertPermission("manage:jadwal");
+    const parsed = scheduleCopySchema.safeParse({
+      sourceSemesterId: formData.get("sourceSemesterId"),
+      targetSemesterId,
+      copyTimeSlots: formData.get("copyTimeSlots"),
+      copySchedules: formData.get("copySchedules"),
+    });
+    if (!parsed.success) {
+      return {
+        status: "error",
+        message:
+          parsed.error.issues[0]?.message ??
+          "Periksa kembali pilihan semester sumber.",
+      };
+    }
+    const result = await copyScheduleData(
+      { ...parsed.data, copyTimeSlots: true, copySchedules: false },
+      user.id,
+    );
+    if (result.timeSlotsCopied === 0) {
+      const notes = result.notes.slice(0, 3).join(" ");
+      return {
+        status: "error",
+        message: `Tidak ada jam yang disalin.${notes ? ` ${notes}` : ""}`,
+      };
+    }
+  } catch (error) {
+    return { status: "error", message: errorMessage(error) };
+  }
+
+  revalidate();
+  revalidatePath(PATH);
+  redirect(
+    target(
+      formData,
+      targetSemesterId,
+      undefined,
+      "Susunan jam dari semester sumber berhasil disalin.",
     ),
   );
 }

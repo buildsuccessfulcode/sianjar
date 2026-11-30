@@ -31,6 +31,7 @@ import { ModalForm } from "@/components/ui/modal-form";
 import { PageHeader } from "@/components/ui/page-header";
 import { StatCard } from "@/components/ui/stat-card";
 import {
+  TABLE_SCROLL_CLASS,
   Table,
   TableBody,
   TableCell,
@@ -354,8 +355,8 @@ export default async function CurriculumPage({
               / minggu
             </span>
           </div>
-          <Table>
-            <TableHeader>
+          <Table containerClassName={TABLE_SCROLL_CLASS}>
+            <TableHeader sticky>
             <TableRow>
               <TableHead>Mapel</TableHead>
               <TableHead>JP / minggu</TableHead>

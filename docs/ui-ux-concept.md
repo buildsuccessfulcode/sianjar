@@ -143,6 +143,7 @@ Navigasi:
 - Top bar sengaja tanpa pencarian global, pengalih tema, dan notifikasi agar fokus pada navigasi utama.
 - Grup navigasi Kurikulum dan Data Master dapat dilipat; item nav difilter berdasarkan role/permission.
 - Item aktif memakai latar indigo lembut dengan ikon dan teks indigo.
+- Setiap item menu menampilkan tooltip singkat (`title`) tentang fungsinya; di top bar tersedia ikon bantuan (?) yang membuka popover **Cara kerja halaman ini** untuk halaman yang sedang dibuka.
 
 ---
 
@@ -274,6 +275,7 @@ Kalender Mingguan · Ganjil 2026/2027
 **Hari aktif & susunan jam (Admin/Waka)**
 
 - Halaman `/jadwal/jam`: pilih semester, atur panel **Hari Aktif** (checkbox Senin–Minggu), lalu pilih tab hari.
+- Jika semester belum punya jam sama sekali, header menampilkan **Salin Jam dari Semester Lain** (sumber = semester lebih awal yang punya jam); operasi menyalin seluruh `time_slots` sekaligus.
 - CRUD entri `LESSON`, `BREAK`, `PRAYER` per hari. Form memuat nama, jenis, nomor jam pelajaran (wajib untuk `LESSON`), jam mulai, dan jam selesai.
 - Jika hari aktif belum punya jam, tersedia **Gunakan Contoh Jam** dan **Salin dari Hari Lain**.
 - Jam tidak boleh overlap pada hari yang sama. Nomor jam pelajaran unik per hari per semester.
@@ -294,6 +296,7 @@ Kalender Mingguan · Ganjil 2026/2027
 
 - Pilih semester.
 - Kartu readiness: hari aktif & JP per hari, kapasitas, jumlah mapel kelas dan pembagian guru, daftar peringatan/error.
+- Bila kapasitas minggu 0 JP (jam belum diatur), readiness menampilkan error dengan tautan **Atur / salin jam pelajaran** ke `/jadwal/jam`.
 - Form opsi: batas JP berurutan (default 2) dan jumlah percobaan (default 24).
 - Tombol **Buat Pratinjau** menghasilkan draft.
 - Pratinjau menampilkan statistik, daftar slot gagal beserta alasan, dan tabel blok jadwal.
@@ -365,6 +368,8 @@ Pola halaman konsisten:
 7. Konfirmasi Nonaktifkan/Hapus memakai modal konfirmasi dengan nama entitas; Hapus permanen memakai teks peringatan yang lebih tegas.
 
 Filter, sorting, dan pagination disimpan di query string agar dapat di-bookmark dan tidak hilang saat refresh. Pencarian dan filter dijalankan di server; halaman tidak menarik seluruh isi tabel.
+
+Tabel yang tidak memakai pagination tetapi barisnya berpotensi panjang (misalnya daftar kehadiran jurnal, rekap nilai per kelas, input nilai per asesmen, daftar kelas-mapel, kurikulum, kalender akademik, pratinjau promosi, dan pratinjau generate jadwal) memakai tinggi maksimum `65vh` dengan scroll vertikal internal dan header sticky agar judul kolom tetap terlihat. Tabel master yang sudah dipaginasi tidak memakai max-height untuk menghindari nested scroll dan menjaga baris terpilih pada aksi massal tetap terlihat.
 
 **Nonaktifkan** hanya mengubah `is_active` dan tidak menyembunyikan baris dari filter status; baris nonaktif menampilkan aksi **Aktifkan**. **Hapus** adalah hard delete dan hanya berhasil bila data belum punya relasi; jika masih dipakai, tampil pesan yang menyarankan Nonaktifkan. Jurnal, absensi, dan nilai final tidak memiliki aksi Hapus permanen.
 
@@ -445,6 +450,14 @@ Siswa yang sudah terdaftar pada tahun ajaran ini dilewati.
 - Card finalisasi: blokir jika belum lengkap; tombol Finalisasi → Kunci → Unlock (Admin + alasan).
 - Setelah status `FINAL`/`LOCKED`, header menampilkan tombol **Unduh Nilai Akhir** untuk mengunduh daftar nilai akhir `.xlsx` dari snapshot `final_grades`. Tombol tidak muncul saat masih `DRAFT`.
 
+**Rekap nilai per kelas (`/nilai/rekap`)**
+
+- Untuk input rapor eksternal: matriks **baris = siswa aktif, kolom = mapel** sesuai kurikulum kelas.
+- Filter semester dan kelas. Admin/Waka dapat memilih semua kelas; wali kelas hanya kelasnya; guru mapel tidak memakai halaman ini (tetap unduh per mapel).
+- Nilai diambil dari snapshot `final_grades` (`FINAL`/`LOCKED`); sel belum final ditandai kuning dan dihitung sebagai mapel belum lengkap.
+- Tombol **Unduh Excel** menghasilkan tiga sheet: **Rekap Nilai** (nilai akhir per mapel), **Status Finalisasi** (status per siswa-mapel), dan **Detail Komponen** (formatif, sumatif, absensi, nilai akhir, bobot).
+- Export boleh dilakukan walau sebagian mapel belum final, disertai banner peringatan kelengkapan.
+
 **Grid nilai (`/nilai/asesmen/[assessmentId]`)**
 
 - Satu baris per siswa; input nilai 0..max dan catatan opsional.
@@ -477,7 +490,7 @@ Siswa yang sudah terdaftar pada tahun ajaran ini dilewati.
 | `Input`, `Textarea`, `Select` | `components/ui/form.tsx` | Form primitives dengan label/error |
 | `PasswordInput` | `components/ui/form.tsx` | Input password dengan toggle tampil/sembunyi |
 | `Badge` / `StatusPill` | `components/ui/badge.tsx` | Status berwarna + teks |
-| `Table` | `components/ui/table.tsx` | Tabel data responsive; `TableGroupRow` untuk grouping |
+| `Table` | `components/ui/table.tsx` | Tabel data responsive; `TableGroupRow` untuk grouping; `containerClassName` + `TABLE_SCROLL_CLASS` untuk max-height, `TableHeader sticky` untuk header tetap |
 | `FilterBar` | `components/ui/filter-bar.tsx` | Bar filter GET dengan tombol Terapkan/Reset |
 | `SearchField` | `components/ui/search-field.tsx` | Input pencarian dengan ikon |
 | `SortableHead` | `components/ui/sortable-head.tsx` | Judul kolom sorting untuk tabel |
@@ -489,6 +502,7 @@ Siswa yang sudah terdaftar pada tahun ajaran ini dilewati.
 | `ToastProvider` / `FlashToast` | `components/ui/toast.tsx`, `flash-toast.tsx` | Notifikasi global sukses/gagal dari flash URL |
 | `Modal` | `components/ui/modal.tsx` | Dialog native `<dialog>` dengan backdrop, Escape, dan fokus |
 | `ModalForm` | `components/ui/modal-form.tsx` | Bungkus `ActionForm` untuk tambah/edit dalam modal |
+| `HelpPopover` | `components/ui/help-popover.tsx` | Popover bantuan "Cara kerja halaman ini" di top bar |
 | `ConfirmSubmit` | `components/ui/confirm-submit.tsx` | Tombol aksi berisiko + modal konfirmasi |
 | `ScheduleCard` | `components/domain/schedule-card.tsx` | Kartu jadwal guru |
 | `TeachingCalendar` | `components/domain/teaching-calendar.tsx` | Kalender baris per hari; tiap hari memakai jam sendiri |

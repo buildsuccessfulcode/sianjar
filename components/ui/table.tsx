@@ -7,16 +7,48 @@ import type {
 
 import { cn } from "@/lib/utils";
 
-export function Table(props: HTMLAttributes<HTMLTableElement>) {
+export const TABLE_SCROLL_CLASS =
+  "max-h-[65vh] overflow-y-auto overscroll-contain";
+
+export function Table({
+  className,
+  containerClassName,
+  ...props
+}: HTMLAttributes<HTMLTableElement> & { containerClassName?: string }) {
   return (
-    <div className="w-full overflow-x-auto rounded-2xl border border-slate-200 bg-white shadow-[0_1px_3px_rgba(16,24,40,0.05)]">
-      <table className="w-full min-w-[640px] border-collapse text-sm" {...props} />
+    <div
+      className={cn(
+        "w-full overflow-x-auto rounded-2xl border border-slate-200 bg-white shadow-[0_1px_3px_rgba(16,24,40,0.05)]",
+        containerClassName,
+      )}
+    >
+      <table
+        className={cn(
+          "w-full min-w-[640px] border-collapse text-sm",
+          className,
+        )}
+        {...props}
+      />
     </div>
   );
 }
 
-export function TableHeader(props: HTMLAttributes<HTMLTableSectionElement>) {
-  return <thead className="bg-slate-50/80" {...props} />;
+export function TableHeader({
+  className,
+  sticky,
+  ...props
+}: HTMLAttributes<HTMLTableSectionElement> & { sticky?: boolean }) {
+  return (
+    <thead
+      className={cn(
+        "bg-slate-50/80",
+        sticky &&
+          "sticky top-0 z-10 bg-slate-50 shadow-[0_1px_0_0_#e2e8f0]",
+        className,
+      )}
+      {...props}
+    />
+  );
 }
 
 export function TableBody(props: HTMLAttributes<HTMLTableSectionElement>) {

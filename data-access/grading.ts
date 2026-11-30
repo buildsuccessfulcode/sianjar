@@ -17,6 +17,7 @@ import {
   assessments,
   attendanceRecords,
   classes,
+  classSubjects,
   departments,
   finalGrades,
   gradeEntries,
@@ -925,6 +926,220 @@ export async function getFinalGradesForExport(
     })),
     weightsSnapshot: rows[0]?.weightsSnapshot ?? null,
     teacherNames,
+  };
+}
+
+export type ClassMatrixSubject = {
+  id: string;
+  code: string;
+  name: string;
+};
+
+export type ClassMatrixCell = {
+  finalScore: number | null;
+  status: FinalGradeStatus | null;
+  formativeScore: number | null;
+  summativeScore: number | null;
+  attendanceScore: number | null;
+};
+
+export type ClassFinalGradesMatrix = {
+  context: {
+    semesterId: string;
+    semesterName: "GANJIL" | "GENAP";
+    academicYearId: string;
+    academicYearName: string;
+    classId: string;
+    gradeLevel: number;
+    section: string;
+    departmentCode: string;
+    departmentName: string;
+    homeroomTeacherName: string | null;
+  };
+  subjects: ClassMatrixSubject[];
+  students: ScopeStudent[];
+  cells: Map<string, Map<string, ClassMatrixCell>>;
+  weightsBySubject: Map<string, unknown>;
+  summary: {
+    subjectCount: number;
+    studentCount: number;
+    incompleteSubjectCount: number;
+    missingCellCount: number;
+    totalCellCount: number;
+  };
+};
+
+export async function getClassFinalGradesMatrix(
+  scope: { semesterId: string; classId: string },
+  user: CurrentUser,
+): Promise<ClassFinalGradesMatrix> {
+  const [contextRow] = await getDb()
+    .select({
+      semesterId: semesters.id,
+      semesterName: semesters.name,
+      academicYearId: academicYears.id,
+      academicYearName: academicYears.name,
+      classId: classes.id,
+      gradeLevel: classes.gradeLevel,
+      section: classes.section,
+      departmentCode: departments.code,
+      departmentName: departments.name,
+      homeroomTeacherId: classes.homeroomTeacherId,
+      homeroomTeacherName: users.name,
+    })
+    .from(classes)
+    .innerJoin(departments, eq(classes.departmentId, departments.id))
+    .innerJoin(semesters, eq(classes.academicYearId, semesters.academicYearId))
+    .innerJoin(academicYears, eq(semesters.academicYearId, academicYears.id))
+    .leftJoin(users, eq(classes.homeroomTeacherId, users.id))
+    .where(
+      and(
+        eq(classes.id, scope.classId),
+        eq(semesters.id, scope.semesterId),
+        isNull(classes.deletedAt),
+        isNull(semesters.deletedAt),
+        isNull(academicYears.deletedAt),
+        isNull(departments.deletedAt),
+      ),
+    )
+    .limit(1);
+
+  if (!contextRow) {
+    throw new NotFoundError("Kelas atau semester tidak ditemukan.");
+  }
+
+  if (!canReadAll(user) && contextRow.homeroomTeacherId !== user.id) {
+    throw new ForbiddenError(
+      "Anda tidak memiliki akses ke rekap nilai kelas ini.",
+    );
+  }
+
+  const [subjectRows, studentRows, gradeRows] = await Promise.all([
+    getDb()
+      .select({
+        id: subjects.id,
+        code: subjects.code,
+        name: subjects.name,
+      })
+      .from(classSubjects)
+      .innerJoin(subjects, eq(classSubjects.subjectId, subjects.id))
+      .where(
+        and(
+          eq(classSubjects.classId, scope.classId),
+          eq(classSubjects.isActive, true),
+          isNull(subjects.deletedAt),
+        ),
+      )
+      .orderBy(asc(subjects.code)),
+    getDb()
+      .select({
+        id: students.id,
+        nisn: students.nisn,
+        name: students.name,
+        gender: students.gender,
+      })
+      .from(studentEnrollments)
+      .innerJoin(students, eq(studentEnrollments.studentId, students.id))
+      .where(
+        and(
+          eq(studentEnrollments.classId, scope.classId),
+          eq(studentEnrollments.academicYearId, contextRow.academicYearId),
+          eq(studentEnrollments.status, "ACTIVE"),
+          isNull(studentEnrollments.deletedAt),
+          eq(students.isActive, true),
+          isNull(students.deletedAt),
+        ),
+      )
+      .orderBy(asc(students.name)),
+    getDb()
+      .select({
+        studentId: finalGrades.studentId,
+        subjectId: finalGrades.subjectId,
+        finalScore: finalGrades.finalScore,
+        status: finalGrades.status,
+        formativeScore: finalGrades.formativeScore,
+        summativeScore: finalGrades.summativeScore,
+        attendanceScore: finalGrades.attendanceScore,
+        weightsSnapshot: finalGrades.weightsSnapshot,
+      })
+      .from(finalGrades)
+      .where(
+        and(
+          eq(finalGrades.semesterId, scope.semesterId),
+          eq(finalGrades.classId, scope.classId),
+          inArray(finalGrades.status, ["FINAL", "LOCKED"]),
+        ),
+      ),
+  ]);
+
+  const subjectsList = subjectRows.map((row) => ({
+    id: row.id,
+    code: row.code,
+    name: row.name,
+  }));
+  const studentsList = studentRows.map((row) => ({
+    id: row.id,
+    nisn: row.nisn,
+    name: row.name,
+    gender: row.gender,
+  }));
+
+  const cells = new Map<string, Map<string, ClassMatrixCell>>();
+  const weightsBySubject = new Map<string, unknown>();
+  for (const row of gradeRows) {
+    const subjectCells =
+      cells.get(row.studentId) ?? new Map<string, ClassMatrixCell>();
+    subjectCells.set(row.subjectId, {
+      finalScore: toNumber(row.finalScore),
+      status: row.status,
+      formativeScore: toNumber(row.formativeScore),
+      summativeScore: toNumber(row.summativeScore),
+      attendanceScore: toNumber(row.attendanceScore),
+    });
+    cells.set(row.studentId, subjectCells);
+    if (!weightsBySubject.has(row.subjectId)) {
+      weightsBySubject.set(row.subjectId, row.weightsSnapshot);
+    }
+  }
+
+  const totalCellCount = subjectsList.length * studentsList.length;
+  let missingCellCount = 0;
+  let incompleteSubjectCount = 0;
+  for (const subject of subjectsList) {
+    let subjectMissing = 0;
+    for (const student of studentsList) {
+      if (!cells.get(student.id)?.get(subject.id)) {
+        subjectMissing += 1;
+      }
+    }
+    missingCellCount += subjectMissing;
+    if (subjectMissing > 0) incompleteSubjectCount += 1;
+  }
+
+  return {
+    context: {
+      semesterId: contextRow.semesterId,
+      semesterName: contextRow.semesterName,
+      academicYearId: contextRow.academicYearId,
+      academicYearName: contextRow.academicYearName,
+      classId: contextRow.classId,
+      gradeLevel: contextRow.gradeLevel,
+      section: contextRow.section,
+      departmentCode: contextRow.departmentCode,
+      departmentName: contextRow.departmentName,
+      homeroomTeacherName: contextRow.homeroomTeacherName,
+    },
+    subjects: subjectsList,
+    students: studentsList,
+    cells,
+    weightsBySubject,
+    summary: {
+      subjectCount: subjectsList.length,
+      studentCount: studentsList.length,
+      incompleteSubjectCount,
+      missingCellCount,
+      totalCellCount,
+    },
   };
 }
 
