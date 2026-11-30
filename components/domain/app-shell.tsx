@@ -39,6 +39,7 @@ import {
   HelpPopover,
   type HelpContent,
 } from "@/components/ui/help-popover";
+import { SubmitButton } from "@/components/ui/submit-button";
 import { Logo } from "@/components/domain/logo";
 import type { Role } from "@/db/schema/enums";
 import { hasPermission } from "@/lib/permissions";
@@ -678,14 +679,14 @@ export function AppShell({
                 Ubah Password
               </Link>
               <form action={logout} className="mt-2">
-                <Button
-                  type="submit"
+                <SubmitButton
                   variant="secondary"
+                  pendingText="Keluar..."
                   className="w-full justify-center text-red-600 hover:border-red-200 hover:bg-red-50 hover:text-red-700"
                 >
                   <LogOut className="h-4 w-4" />
                   Keluar
-                </Button>
+                </SubmitButton>
               </form>
             </div>
           </aside>
@@ -778,14 +779,16 @@ export function AppShell({
                   Ubah Password
                 </Link>
                 <form action={logout}>
-                  <button
-                    type="submit"
+                  <SubmitButton
+                    variant="ghost"
+                    size="sm"
                     role="menuitem"
-                    className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium text-red-600 transition-colors hover:bg-red-50"
+                    pendingText="Keluar..."
+                    className="w-full justify-start rounded-lg text-red-600 hover:bg-red-50 hover:text-red-700"
                   >
                     <LogOut className="h-4 w-4" />
                     Keluar
-                  </button>
+                  </SubmitButton>
                 </form>
               </div>
             ) : null}

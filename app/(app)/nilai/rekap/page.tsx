@@ -7,7 +7,7 @@ import {
 
 import { Alert } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
-import { Button, buttonVariants } from "@/components/ui/button";
+import { buttonVariants } from "@/components/ui/button";
 import {
   Card,
   CardContent,
@@ -17,6 +17,7 @@ import {
 } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Field, Select } from "@/components/ui/form";
+import { NavigationSubmitButton } from "@/components/ui/navigation-submit-button";
 import { PageHeader } from "@/components/ui/page-header";
 import {
   TABLE_SCROLL_CLASS,
@@ -199,7 +200,9 @@ export default async function ClassGradeRecapPage({
                 ))}
               </Select>
             </Field>
-            <Button type="submit">Tampilkan</Button>
+            <NavigationSubmitButton pendingText="Memuat...">
+              Tampilkan
+            </NavigationSubmitButton>
           </form>
         </CardContent>
       </Card>
@@ -249,7 +252,9 @@ export default async function ClassGradeRecapPage({
                     ))}
                   </Select>
                 </Field>
-                <Button type="submit">Tampilkan</Button>
+                <NavigationSubmitButton pendingText="Memuat...">
+              Tampilkan
+            </NavigationSubmitButton>
               </form>
             </CardContent>
           </Card>

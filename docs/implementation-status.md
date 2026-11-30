@@ -25,8 +25,8 @@ Dokumen ini mencatat apa yang sudah diimplementasikan, apa yang belum, dan batas
 | Jadwal CRUD + validasi bentrok | ✅ | Overlap guru/kelas, mapping mapel, ownership |
 | Susunan jam & istirahat | ✅ | `time_slots` per hari: LESSON/BREAK/PRAYER, hari aktif per semester |
 | Hari aktif per semester | ✅ | `semester_days` 7 baris, default Senin–Jumat, toggle dengan proteksi jadwal |
-| Kurikulum kelas | ✅ | `class_subjects` (JP mapel per kelas) + `teaching_assignments` (pembagian JP guru), tambah mapel massal via checklist, import Excel massal per tahun ajaran, validasi total |
-| Generator jadwal | ✅ | Readiness, engine greedy + randomized restart, draft `schedule_runs`, pratinjau/commit/cancel |
+| Kurikulum kelas | ✅ | `class_subjects` (JP mapel per kelas + JP per pertemuan opsional) + `teaching_assignments` (pembagian JP guru), tambah mapel massal via checklist, import Excel massal per tahun ajaran, validasi total, modal gabungan ubah JP + pembagian guru sehingga JP dapat diturunkan tanpa deadlock validasi |
+| Generator jadwal | ✅ | Readiness blokir jika total JP efektif kelas belum sama dengan kapasitas `/jadwal/jam` (kurang/lebih). Mapel dengan `session_periods` (> 1) dijadwalkan sebagai blok utuh (strict, tidak dipecah; sisa menjadi sesi terakhir lebih pendek); tiap jatah guru minimal sebesar `session_periods`. Heuristik greedy/restart/repair sebagai jalur cepat; jika masih ada slot kosong, fallback CP-SAT (`or-tools-wasm`) dengan hard constraint tiap slot kelas terisi + model sesi eksak untuk mapel strict. Generate ditolak bila solver `INFEASIBLE`/`UNKNOWN`; commit memvalidasi coverage penuh. Draft `schedule_runs`, pratinjau per kelas/per hari dengan `X/Y JP`, status solver, commit/cancel, hapus riwayat `DRAFT`/`CANCELLED` |
 | Kalender akademik | ✅ | `semester_calendar_events` rentang tanggal, validasi overlap, state libur di dashboard & monitoring |
 | Penilaian siswa | ✅ P0 | Kategori asesmen bermode wajib, skema bobot per semester + mapel, asesmen formatif/sumatif dengan filter kategori, grid nilai, rekap komponen, finalisasi snapshot, lock/unlock, audit, unduh nilai akhir `.xlsx` setelah `FINAL`/`LOCKED` |
 | Rapor atau akses siswa/orang tua | ⛔ di luar scope | Rapor dicetak/diinput di luar aplikasi; aplikasi menyediakan rekap nilai akhir per kelas untuk input rapor. Akses siswa/orang tua tidak diperlukan. |
@@ -42,12 +42,12 @@ Dokumen ini mencatat apa yang sudah diimplementasikan, apa yang belum, dan batas
 | Audit log | ✅ | Jadwal, promosi, aktivasi tahun/semester, ubah password, penilaian (finalisasi/lock/unlock) |
 | Responsive AppShell | ✅ | Sidebar desktop, drawer mobile |
 | Branding & ikon aplikasi | ✅ | Logo SVG (mark + lockup), favicon ICO, apple-touch-icon, ikon PWA 192/512 + maskable, manifest, integrasi sidebar/login |
-| Toast & modal feedback | ✅ | Toast global, form tambah/edit di modal, konfirmasi aksi di modal |
+| Toast & modal feedback | ✅ | Toast global di pojok kanan atas (di atas modal), form tambah/edit di modal, konfirmasi aksi di modal |
 | Bantuan in-app | ✅ | Tooltip singkat pada menu sidebar + popover "Cara kerja halaman ini" di header untuk tiap halaman |
 | Cache Components | ⛔ sengaja dimatikan | Dashboard dynamic |
 | Pencarian, filter, sorting server-side | ✅ | Master, jadwal, jurnal, rekap, audit, promosi |
 | Pagination server-side + per-page | ✅ | Default 20, opsi 10/20/50/100 |
-| Tabel non-paginated tinggi terbatas | ✅ | Max-height `65vh` + sticky header pada daftar kehadiran jurnal, rekap nilai, input nilai asesmen, daftar kelas-mapel, kurikulum, kalender, pratinjau promosi, pratinjau generate jadwal, dan rekap per kelas |
+| Tabel non-paginated tinggi terbatas | ✅ | Max-height `65vh` + sticky header pada daftar kehadiran jurnal, rekap nilai, input nilai asesmen, daftar kelas-mapel, kurikulum, kalender, pratinjau promosi, dan rekap per kelas |
 | Grouping daftar | ✅ | Jadwal per hari, jurnal per tanggal, rekap per kelas, jam per jenis |
 | Bulk aksi | ✅ | Enrollment massal + ubah status massal; mapping mapel massal; status aktif/nonaktif siswa massal |
 | Import Excel siswa | ✅ P1 | Template `.xlsx` + kolom Kelas opsional, import siswa + enrollment transaksional, validasi baris, audit |
@@ -111,7 +111,7 @@ Dokumen ini mencatat apa yang sudah diimplementasikan, apa yang belum, dan batas
 - `data-access/grading.ts` — kategori, skema bobot, asesmen, grid nilai, rekap komponen, absensi, finalisasi/lock/unlock, rekap nilai per kelas (matriks untuk rapor).
 - `lib/grading/calculate.ts` — rumus murni nilai formatif/sumatif/absensi/final.
 - `lib/validators/grading.ts` — schema Zod kategori, skema, asesmen, nilai, finalisasi/unlock.
-- `data-access/schedule-generation.ts` — readiness, draft run, commit/cancel, validasi ulang saat commit; kapasitas 0 JP ditandai error agar generate tidak jalan tanpa jam.
+- `data-access/schedule-generation.ts` — readiness, draft run, commit/cancel; generate ditolak jika masih ada JP yang tidak dapat ditempatkan, dan commit memvalidasi ulang konflik, mapping, serta coverage penuh (rollback bila ada jam kosong). Kapasitas 0 JP dan total JP efektif kelas yang belum sama dengan kapasitas `/jadwal/jam` ditandai error.
 - `data-access/calendar.ts` — event libur/ujian, lookup tanggal, hitung jurnal dalam rentang.
 - `data-access/journals.ts` — simpan jurnal, detail, rekap (paged, total, per kelas, analitik per kelas/mapel/siswa).
 - `data-access/promotions.ts` — pratinjau, commit, cancel, riwayat.
@@ -120,15 +120,16 @@ Dokumen ini mencatat apa yang sudah diimplementasikan, apa yang belum, dan batas
 
 ### UI
 
-- `components/ui/*` — primitives lokal: button, card, form, badge, table, alert, stat, action-form, confirm-submit, submit-button, toast, flash-toast, modal, modal-form, filter-bar, search-field, sortable-head, sort-links, pagination, list-query-hidden. `Table` mendukung `containerClassName`/`TABLE_SCROLL_CLASS` (max-height) dan `TableHeader sticky`.
+- `components/ui/*` — primitives lokal: button, card, form, badge, table, alert, stat, action-form, confirm-submit, submit-button, navigation-submit-button, toast, flash-toast, modal, modal-form, filter-bar, search-field, sortable-head, sort-links, pagination, list-query-hidden. `Table` mendukung `containerClassName`/`TABLE_SCROLL_CLASS` (max-height) dan `TableHeader sticky`.
 - `components/domain/logo.tsx` — `LogoMark` dan `Logo` (mark + wordmark) untuk sidebar dan login.
 - `public/brand/*` — sumber SVG logo; `public/icons/*` — ikon PWA turunan; `app/icon.svg`, `app/favicon.ico`, `app/apple-icon.png`, `app/manifest.ts`.
 - `lib/pagination.ts` — parse page/perPage/sort, normalisasi metadata pagination, builder URL list.
 - `components/domain/attendance-form.tsx` — form jurnal + absensi client.
 - `components/domain/schedule-card.tsx` — kartu jadwal guru.
 - `components/domain/teaching-calendar.tsx` — kalender baris per hari, tiap hari memakai jam sendiri.
-- `lib/schedule-generator/engine.ts` — engine murni: greedy, penalty, randomized restart, merge blok berurutan.
-- `lib/schedule-generator/types.ts` — tipe input/output generator.
+- `lib/schedule-generator/engine.ts` — orkestrasi generator: heuristik greedy/penalty/randomized restart/repair, lalu fallback CP-SAT bila masih ada slot kosong; merge blok berurutan.
+- `lib/schedule-generator/cp-sat.ts` — model CP-SAT via `or-tools-wasm`: `addExactlyOne` per slot kelas, demand/window/teacher constraints, hint dari heuristik, batas waktu + status solver.
+- `lib/schedule-generator/types.ts` — tipe input/output generator + `GeneratorSolverInfo`.
 - `components/domain/bulk-class-subjects-form.tsx` — checklist mapel + JP per baris untuk tambah massal.
 - `app/(app)/kurikulum/*` — halaman + action JP mapel (satuan & massal), import Excel, & pembagian guru.
 - `app/(app)/kurikulum/template/route.ts` — unduh template import kurikulum `.xlsx`.
@@ -228,6 +229,8 @@ Penilaian siswa (2026-11-27): `npm run db:generate` menghasilkan `drizzle/0003_g
 
 Audit dependency 2026-11-27 (Next.js `16.4.6`, React `19.3.1`, `@types/node` `^24`) juga lulus `typecheck`, `lint` (0 error), dan `build`. Detail paket yang diperbarui dan major yang ditunda ada di `architecture.md` §1 "Pemeliharaan dependency".
 
+Generator CP-SAT (2026-11-30): menambahkan dependency `or-tools-wasm` dan fallback CP-SAT untuk menjamin tidak ada jam kosong. `npm run typecheck`, `npm run lint`, dan `npm run build` lulus. Uji langsung modul CP-SAT: data feasible → `OPTIMAL` (semua slot terisi), data bentrok guru → `INFEASIBLE`. `next.config.ts` memakai `serverExternalPackages` + `outputFileTracingExcludes` sehingga function hanya membawa WASM CP-SAT (~18 MB) dan tidak semua solver OR-Tools. Belum diuji end-to-end pada deployment Vercel; aktifkan Fluid compute dan pantau Active CPU (kuota Hobby 4 jam/bulan).
+
 Seed sudah dijalankan pada database yang terhubung. Sebelum pilot, uji:
 
 1. Login tiap role, termasuk akun guru hasil seed.
@@ -255,7 +258,7 @@ Seed sudah dijalankan pada database yang terhubung. Sebelum pilot, uji:
 11. **Filter status master data**: aksi nonaktifkan master (jurusan, kelas, mapel, kategori) kini hanya mengubah `is_active`, sehingga baris tetap muncul pada filter Nonaktif dan dapat diaktifkan kembali. Baris lama yang sudah terlanjur soft-deleted sebelum perubahan ini tetap tersembunyi (tidak ada filter Arsip/Pulihkan); perlu script restore bila ingin memunculkannya.
 12. **Susunan jam**: sudah per hari; belum ada pola per pekan (mis. pekan ujian) atau penyalinan jam ke seluruh hari sekaligus selain per hari.
 13. **Kalender**: menampilkan jadwal per hari, belum menampilkan status jurnal per tanggal. Status jurnal tetap dilihat di dashboard/jurnal.
-14. **Generator**: heuristik greedy + restart, bukan solusi optimal. Belum mendukung ketersediaan/preferensi guru, ruang, double-period khusus, atau menimpa jadwal lama yang belum berjurnal.
+14. **Generator**: heuristik greedy/restart sebagai jalur cepat + fallback CP-SAT (`or-tools-wasm`) dengan hard constraint tiap slot kelas terisi. Mapel dengan `session_periods` (> 1) memakai model sesi eksak (strict, tidak dipecah; sisa sesi terakhir lebih pendek; antar-sesi tidak boleh bersambung langsung). Total JP efektif tiap kelas wajib sama dengan kapasitas `/jadwal/jam`; jika konfigurasi tidak feasible (mis. bentrok guru atau blok tidak muat), generate ditolak, bukan menghasilkan blok terpecah/jam kosong. Belum ada optimasi preferensi guru/jam, batas pertemuan per hari, larangan jam terakhir, ketersediaan guru, ruang, atau menimpa jadwal lama yang belum berjurnal. CP-SAT dijalankan sinkron dengan batas `timeLimitSeconds` (default 20) agar aman di Vercel Hobby.
 15. **Kalender akademik**: berbasis tanggal, bukan pola mingguan. Penandaan retroaktif tidak menghapus jurnal dan tidak mengubah rekap absensi; coverage historis tidak disimpan sebagai snapshot.
 16. **Nomor jam**: `schedules.period_start`/`period_end` harus mengacu nomor jam yang ada pada hari jadwal agar blok tampil pada posisi waktu yang tepat. Jika tidak ada, kalender memakai perkiraan slot terdekat.
 17. **Bulk lintas halaman**: seleksi massal enrollment hanya berlaku untuk baris pada halaman aktif, belum lintas seluruh hasil filter.

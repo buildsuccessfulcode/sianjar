@@ -10,10 +10,11 @@ import {
 } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
-import { Button, buttonVariants } from "@/components/ui/button";
+import { buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Field, Select } from "@/components/ui/form";
+import { NavigationSubmitButton } from "@/components/ui/navigation-submit-button";
 import { PageHeader } from "@/components/ui/page-header";
 import { StatCard } from "@/components/ui/stat-card";
 import {
@@ -150,9 +151,9 @@ export default async function GradingPage({
                 ))}
               </Select>
             </Field>
-            <Button type="submit" variant="secondary">
+            <NavigationSubmitButton variant="secondary" pendingText="Memuat...">
               Tampilkan
-            </Button>
+            </NavigationSubmitButton>
           </form>
         </CardContent>
       </Card>

@@ -30,7 +30,7 @@ import {
 import type {
   ClassSubjectInput,
   ClassSubjectsBulkInput,
-  TeachingAssignmentsInput,
+  ClassSubjectUpdateInput,
 } from "@/lib/validators/curriculum";
 
 export type ClassSubjectRow = {
@@ -43,6 +43,7 @@ export type ClassSubjectRow = {
   subjectCode: string;
   subjectName: string;
   weeklyPeriods: number;
+  sessionPeriods: number | null;
   assignedPeriods: number;
   isActive: boolean;
   assignments: {
@@ -71,6 +72,7 @@ export async function listClassSubjectRows({
       subjectCode: subjects.code,
       subjectName: subjects.name,
       weeklyPeriods: classSubjects.weeklyPeriods,
+      sessionPeriods: classSubjects.sessionPeriods,
       isActive: classSubjects.isActive,
     })
     .from(classSubjects)
@@ -164,6 +166,7 @@ export async function getClassSubjectDetail(id: string) {
       subjectName: subjects.name,
       subjectCode: subjects.code,
       weeklyPeriods: classSubjects.weeklyPeriods,
+      sessionPeriods: classSubjects.sessionPeriods,
       academicYearId: classes.academicYearId,
     })
     .from(classSubjects)
@@ -213,6 +216,7 @@ export async function createClassSubject(
           classId: input.classId,
           subjectId: input.subjectId,
           weeklyPeriods: input.weeklyPeriods,
+          sessionPeriods: input.sessionPeriods,
         })
         .returning();
       await writeAudit(tx, {
@@ -251,14 +255,23 @@ export async function createClassSubjects(
     .limit(1);
   if (!classRow) throw new NotFoundError("Kelas tidak ditemukan.");
 
-  const deduped = new Map<string, number>();
+  const deduped = new Map<
+    string,
+    { weeklyPeriods: number; sessionPeriods: number | null }
+  >();
   for (const entry of input.entries) {
-    deduped.set(entry.subjectId, entry.weeklyPeriods);
+    deduped.set(entry.subjectId, {
+      weeklyPeriods: entry.weeklyPeriods,
+      sessionPeriods: entry.sessionPeriods,
+    });
   }
-  const entries = [...deduped.entries()].map(([subjectId, weeklyPeriods]) => ({
-    subjectId,
-    weeklyPeriods,
-  }));
+  const entries = [...deduped.entries()].map(
+    ([subjectId, value]) => ({
+      subjectId,
+      weeklyPeriods: value.weeklyPeriods,
+      sessionPeriods: value.sessionPeriods,
+    }),
+  );
   if (entries.length === 0) {
     throw new ValidationError("Pilih minimal satu mapel.");
   }
@@ -290,6 +303,7 @@ export async function createClassSubjects(
           classId: input.classId,
           subjectId: entry.subjectId,
           weeklyPeriods: entry.weeklyPeriods,
+          sessionPeriods: entry.sessionPeriods,
         })),
       )
       .onConflictDoNothing()
@@ -305,6 +319,7 @@ export async function createClassSubjects(
             id: row.id,
             subjectId: row.subjectId,
             weeklyPeriods: row.weeklyPeriods,
+            sessionPeriods: row.sessionPeriods,
           })),
         },
       });
@@ -317,39 +332,109 @@ export async function createClassSubjects(
 }
 
 export async function updateClassSubject(
-  id: string,
-  weeklyPeriods: number,
+  input: ClassSubjectUpdateInput,
   actorId: string,
 ) {
-  const existing = await getClassSubjectDetail(id);
+  const existing = await getClassSubjectDetail(input.classSubjectId);
   if (!existing) throw new NotFoundError("Mapel kelas tidak ditemukan.");
+
+  const deduped = new Map<string, number>();
+  for (const entry of input.assignments) {
+    deduped.set(entry.teacherId, entry.weeklyPeriods);
+  }
+  const entries = [...deduped.entries()].map(([teacherId, weeklyPeriods]) => ({
+    teacherId,
+    weeklyPeriods,
+  }));
 
   const [assigned] = await getDb()
     .select({ total: sum(teachingAssignments.weeklyPeriods) })
     .from(teachingAssignments)
-    .where(eq(teachingAssignments.classSubjectId, id));
-  const assignedTotal = Number(assigned?.total ?? 0);
-  if (weeklyPeriods < assignedTotal) {
-    throw new ValidationError(
-      `JP mapel tidak boleh lebih kecil dari total JP guru (${assignedTotal}).`,
+    .where(eq(teachingAssignments.classSubjectId, input.classSubjectId));
+  const existingAssignedTotal = Number(assigned?.total ?? 0);
+
+  if (entries.length === 0) {
+    if (existingAssignedTotal > 0) {
+      throw new ValidationError(
+        "Atur pembagian JP guru; total JP guru harus sama dengan JP mapel.",
+      );
+    }
+  } else {
+    const total = entries.reduce(
+      (sumValue, entry) => sumValue + entry.weeklyPeriods,
+      0,
     );
+    if (total !== input.weeklyPeriods) {
+      throw new ValidationError(
+        `Total JP guru (${total}) harus sama dengan JP mapel (${input.weeklyPeriods}).`,
+      );
+    }
+
+    const teacherIds = entries.map((entry) => entry.teacherId);
+    const mappings = await getDb()
+      .select({ teacherId: teacherSubjects.teacherId })
+      .from(teacherSubjects)
+      .innerJoin(users, eq(teacherSubjects.teacherId, users.id))
+      .where(
+        and(
+          inArray(teacherSubjects.teacherId, teacherIds),
+          eq(teacherSubjects.subjectId, existing.subjectId),
+          eq(users.isActive, true),
+          isNull(users.deletedAt),
+        ),
+      );
+    const mapped = new Set(mappings.map((row) => row.teacherId));
+    const unmapped = teacherIds.filter((id) => !mapped.has(id));
+    if (unmapped.length > 0) {
+      throw new ValidationError(
+        "Ada guru yang belum dipetakan ke mapel ini. Atur di menu Mapping Guru–Mapel.",
+      );
+    }
   }
 
   const db = getDbPool();
   return db.transaction(async (tx) => {
     const [row] = await tx
       .update(classSubjects)
-      .set({ weeklyPeriods, updatedAt: new Date() })
-      .where(eq(classSubjects.id, id))
+      .set({
+        weeklyPeriods: input.weeklyPeriods,
+        sessionPeriods: input.sessionPeriods,
+        updatedAt: new Date(),
+      })
+      .where(eq(classSubjects.id, input.classSubjectId))
       .returning();
+
+    if (entries.length > 0) {
+      await tx
+        .delete(teachingAssignments)
+        .where(
+          eq(teachingAssignments.classSubjectId, input.classSubjectId),
+        );
+      await tx.insert(teachingAssignments).values(
+        entries.map((entry) => ({
+          classSubjectId: input.classSubjectId,
+          teacherId: entry.teacherId,
+          weeklyPeriods: entry.weeklyPeriods,
+        })),
+      );
+    }
+
     await writeAudit(tx, {
       actorId,
       action: "class_subject.update",
       entityType: "class_subject",
-      entityId: id,
+      entityId: input.classSubjectId,
       payload: {
-        before: existing.weeklyPeriods,
-        after: weeklyPeriods,
+        before: {
+          weeklyPeriods: existing.weeklyPeriods,
+          sessionPeriods: existing.sessionPeriods,
+          assignedPeriods: existingAssignedTotal,
+        },
+        after: {
+          weeklyPeriods: input.weeklyPeriods,
+          sessionPeriods: input.sessionPeriods,
+          assignments: entries,
+        },
       },
     });
     return row;
@@ -381,6 +466,7 @@ export type ClassSubjectImportEntry = {
   classId: string;
   subjectId: string;
   weeklyPeriods: number;
+  sessionPeriods: number | null;
 };
 
 export type ClassSubjectImportResult = {
@@ -400,13 +486,24 @@ export async function importClassSubjects(
 ): Promise<ClassSubjectImportResult> {
   const merged = new Map<
     string,
-    { classId: string; subjectId: string; weeklyPeriods: number }
+    {
+      classId: string;
+      subjectId: string;
+      weeklyPeriods: number;
+      sessionPeriods: number | null;
+    }
   >();
   for (const entry of input.entries) {
     const key = `${entry.classId}|${entry.subjectId}`;
     const current = merged.get(key);
-    if (current) current.weeklyPeriods += entry.weeklyPeriods;
-    else merged.set(key, { ...entry });
+    if (current) {
+      current.weeklyPeriods += entry.weeklyPeriods;
+      if (entry.sessionPeriods !== null) {
+        current.sessionPeriods = entry.sessionPeriods;
+      }
+    } else {
+      merged.set(key, { ...entry });
+    }
   }
   const entries = [...merged.values()];
   if (entries.length === 0) {
@@ -462,6 +559,7 @@ export async function importClassSubjects(
         classId: classSubjects.classId,
         subjectId: classSubjects.subjectId,
         weeklyPeriods: classSubjects.weeklyPeriods,
+        sessionPeriods: classSubjects.sessionPeriods,
       })
       .from(classSubjects)
       .where(
@@ -506,6 +604,7 @@ export async function importClassSubjects(
           classId: entry.classId,
           subjectId: entry.subjectId,
           weeklyPeriods: entry.weeklyPeriods,
+          sessionPeriods: entry.sessionPeriods,
         });
         created += 1;
         continue;
@@ -517,14 +616,21 @@ export async function importClassSubjects(
           `JP mapel tidak boleh lebih kecil dari total JP guru (${assigned}). Periksa pembagian guru sebelum import.`,
         );
       }
-      if (entry.weeklyPeriods === existing.weeklyPeriods) {
+      if (
+        entry.weeklyPeriods === existing.weeklyPeriods &&
+        entry.sessionPeriods === existing.sessionPeriods
+      ) {
         unchanged += 1;
         continue;
       }
 
       await tx
         .update(classSubjects)
-        .set({ weeklyPeriods: entry.weeklyPeriods, updatedAt: new Date() })
+        .set({
+          weeklyPeriods: entry.weeklyPeriods,
+          sessionPeriods: entry.sessionPeriods,
+          updatedAt: new Date(),
+        })
         .where(eq(classSubjects.id, existing.id));
       updated += 1;
     }
@@ -553,79 +659,3 @@ export async function importClassSubjects(
   });
 }
 
-export async function setTeachingAssignments(
-  input: TeachingAssignmentsInput,
-  actorId: string,
-) {
-  const classSubject = await getClassSubjectDetail(input.classSubjectId);
-  if (!classSubject) throw new NotFoundError("Mapel kelas tidak ditemukan.");
-
-  const deduped = new Map<string, number>();
-  for (const entry of input.assignments) {
-    deduped.set(entry.teacherId, entry.weeklyPeriods);
-  }
-  const entries = [...deduped.entries()].map(([teacherId, weeklyPeriods]) => ({
-    teacherId,
-    weeklyPeriods,
-  }));
-
-  if (entries.length === 0) {
-    throw new ValidationError("Pilih minimal satu guru pengampu.");
-  }
-
-  const total = entries.reduce((sumValue, entry) => sumValue + entry.weeklyPeriods, 0);
-  if (total !== classSubject.weeklyPeriods) {
-    throw new ValidationError(
-      `Total JP guru (${total}) harus sama dengan JP mapel (${classSubject.weeklyPeriods}).`,
-    );
-  }
-
-  const teacherIds = entries.map((entry) => entry.teacherId);
-  const mappings = await getDb()
-    .select({
-      teacherId: teacherSubjects.teacherId,
-      subjectId: teacherSubjects.subjectId,
-    })
-    .from(teacherSubjects)
-    .innerJoin(users, eq(teacherSubjects.teacherId, users.id))
-    .where(
-      and(
-        inArray(teacherSubjects.teacherId, teacherIds),
-        eq(teacherSubjects.subjectId, classSubject.subjectId),
-        eq(users.isActive, true),
-        isNull(users.deletedAt),
-      ),
-    );
-  const mapped = new Set(mappings.map((row) => row.teacherId));
-  const unmapped = teacherIds.filter((id) => !mapped.has(id));
-  if (unmapped.length > 0) {
-    throw new ValidationError(
-      "Ada guru yang belum dipetakan ke mapel ini. Atur di menu Mapping Guru–Mapel.",
-    );
-  }
-
-  const db = getDbPool();
-  return db.transaction(async (tx) => {
-    await tx
-      .delete(teachingAssignments)
-      .where(eq(teachingAssignments.classSubjectId, input.classSubjectId));
-    const rows = await tx
-      .insert(teachingAssignments)
-      .values(
-        entries.map((entry) => ({
-          classSubjectId: input.classSubjectId,
-          teacherId: entry.teacherId,
-          weeklyPeriods: entry.weeklyPeriods,
-        })),
-      )
-      .returning();
-    await writeAudit(tx, {
-      actorId,
-      action: "teaching_assignment.set",
-      entityType: "class_subject",
-      entityId: input.classSubjectId,
-      payload: { total, assignments: entries },
-    });
-    return rows;
-  });
-}

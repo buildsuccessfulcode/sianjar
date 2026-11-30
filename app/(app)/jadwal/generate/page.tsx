@@ -5,13 +5,15 @@ import {
   CalendarClock,
   CheckCircle2,
   Sparkles,
+  Trash2,
   TriangleAlert,
   XCircle,
 } from "lucide-react";
 
+import { ScheduleDraftPreview } from "@/components/domain/schedule-draft-preview";
 import { Alert } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
-import { Button, buttonVariants } from "@/components/ui/button";
+import { buttonVariants } from "@/components/ui/button";
 import {
   Card,
   CardContent,
@@ -22,6 +24,7 @@ import {
 import { ConfirmSubmit } from "@/components/ui/confirm-submit";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Field, Input, Select } from "@/components/ui/form";
+import { NavigationSubmitButton } from "@/components/ui/navigation-submit-button";
 import { PageHeader } from "@/components/ui/page-header";
 import { StatCard } from "@/components/ui/stat-card";
 import { SubmitButton } from "@/components/ui/submit-button";
@@ -45,6 +48,7 @@ import { requirePagePermission } from "@/lib/dal";
 import {
   cancelScheduleRunAction,
   commitScheduleRunAction,
+  deleteScheduleRunAction,
   generateScheduleAction,
 } from "./actions";
 
@@ -80,6 +84,8 @@ export default async function GenerateSchedulePage({
   const readiness = selectedSemester
     ? await getGenerationReadiness(selectedSemester.id)
     : null;
+  const hasUnlockedClasses =
+    readiness?.classDemand.some((row) => !row.locked) ?? false;
   const runs = selectedSemester
     ? await listScheduleRuns(selectedSemester.id)
     : [];
@@ -138,7 +144,9 @@ export default async function GenerateSchedulePage({
                 ))}
               </Select>
             </Field>
-            <Button type="submit">Tampilkan</Button>
+            <NavigationSubmitButton pendingText="Memuat...">
+              Tampilkan
+            </NavigationSubmitButton>
           </form>
         </CardContent>
       </Card>
@@ -188,6 +196,65 @@ export default async function GenerateSchedulePage({
               </CardContent>
             </Card>
 
+            {readiness.classDemand.length > 0 ? (
+              <Card>
+                <CardHeader className="pb-3">
+                  <CardTitle className="text-base">
+                    Total JP Kelas vs Kapasitas /jadwal/jam
+                  </CardTitle>
+                  <CardDescription>
+                    Total JP guru per kelas harus sama dengan total slot LESSON
+                    pada hari aktif agar setiap hari terisi penuh. Kelas yang
+                    sudah punya jadwal aktif dilewati dan diedit di menu Jadwal.
+                  </CardDescription>
+                </CardHeader>
+                <CardContent>
+                  <Table containerClassName={TABLE_SCROLL_CLASS}>
+                    <TableHeader sticky>
+                      <TableRow>
+                        <TableHead>Kelas</TableHead>
+                        <TableHead>JP terbagi</TableHead>
+                        <TableHead>Jadwal aktif</TableHead>
+                        <TableHead>Kapasitas</TableHead>
+                        <TableHead>Status</TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {readiness.classDemand.map((row) => (
+                        <TableRow key={row.classId}>
+                          <TableCell>{row.label}</TableCell>
+                          <TableCell>{row.required} JP</TableCell>
+                          <TableCell>
+                            {row.locked ? `${row.scheduled} JP` : "—"}
+                          </TableCell>
+                          <TableCell>{row.capacity} JP</TableCell>
+                          <TableCell>
+                            {row.locked ? (
+                              <Badge
+                                variant={row.scheduled === row.capacity ? "info" : "warning"}
+                              >
+                                {row.scheduled === row.capacity
+                                  ? "Sudah ada jadwal"
+                                  : `Sudah ada jadwal · ${row.scheduled}/${row.capacity} JP`}
+                              </Badge>
+                            ) : (
+                              <Badge variant={row.ok ? "success" : "danger"}>
+                                {row.ok
+                                  ? "Penuh"
+                                  : row.required > row.capacity
+                                    ? `Kelebihan ${row.required - row.capacity} JP`
+                                    : `Kurang ${row.capacity - row.required} JP`}
+                              </Badge>
+                            )}
+                          </TableCell>
+                        </TableRow>
+                      ))}
+                    </TableBody>
+                  </Table>
+                </CardContent>
+              </Card>
+            ) : null}
+
             {readiness.warnings.length > 0 ? (
               <div className="space-y-2">
                 {readiness.warnings.map((warning, index) => (
@@ -196,7 +263,14 @@ export default async function GenerateSchedulePage({
                     variant={warning.level === "error" ? "danger" : "warning"}
                   >
                     <span>{warning.message}</span>
-                    {warning.code ? (
+                    {warning.code === "CLASS_NOT_FULL" ? (
+                      <Link
+                        href={`/kurikulum?academicYearId=${selectedSemester.academicYearId}`}
+                        className="mt-1 inline-flex text-sm font-semibold underline underline-offset-2"
+                      >
+                        Atur JP di Kurikulum Kelas
+                      </Link>
+                    ) : warning.code ? (
                       <Link
                         href={`/jadwal/jam?semesterId=${selectedSemester.id}`}
                         className="mt-1 inline-flex text-sm font-semibold underline underline-offset-2"
@@ -229,7 +303,7 @@ export default async function GenerateSchedulePage({
             <CardContent>
               <form
                 action={generateScheduleAction}
-                className="grid items-center gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]"
+                className="grid items-center gap-3 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)_auto]"
               >
                 <input type="hidden" name="semesterId" value={selectedSemester.id} />
                 <input type="hidden" name="returnTo" value={returnTo} />
@@ -237,7 +311,7 @@ export default async function GenerateSchedulePage({
                   label="Batas JP berurutan"
                   htmlFor="maxConsecutive"
                   name="maxConsecutive"
-                  hint="Maksimal JP mapel sama berturut-turut."
+                  hint="Fallback untuk mapel yang belum diatur JP per pertemuan."
                 >
                   <Input
                     id="maxConsecutive"
@@ -263,14 +337,36 @@ export default async function GenerateSchedulePage({
                     defaultValue={24}
                   />
                 </Field>
+                <Field
+                  label="Batas waktu solver (detik)"
+                  htmlFor="timeLimitSeconds"
+                  name="timeLimitSeconds"
+                  hint="Dipakai hanya jika hasil cepat masih menyisakan slot kosong."
+                >
+                  <Input
+                    id="timeLimitSeconds"
+                    name="timeLimitSeconds"
+                    type="number"
+                    min={1}
+                    max={120}
+                    defaultValue={20}
+                  />
+                </Field>
                 <SubmitButton
                   pendingText="Menyusun jadwal..."
                   className="sm:justify-self-end"
+                  disabled={!readiness.ready || !hasUnlockedClasses}
                 >
                   <Sparkles className="h-4 w-4" />
                   Buat Pratinjau
                 </SubmitButton>
               </form>
+              {!hasUnlockedClasses ? (
+                <Alert variant="warning" className="mt-3">
+                  Semua kelas sudah memiliki jadwal aktif. Edit jadwal di menu
+                  Jadwal, atau hapus jadwal kelas terkait untuk generate ulang.
+                </Alert>
+              ) : null}
             </CardContent>
           </Card>
 
@@ -283,6 +379,11 @@ export default async function GenerateSchedulePage({
                     <Badge variant={statusVariant[selectedRun.status]}>
                       {SCHEDULE_RUN_STATUS_LABELS[selectedRun.status]}
                     </Badge>
+                    {selectedRun.payload?.solver ? (
+                      <Badge variant="neutral">
+                        Solver: {selectedRun.payload.solver.status}
+                      </Badge>
+                    ) : null}
                   </CardTitle>
                   <CardDescription>
                     Dibuat oleh {selectedRun.createdByName} ·{" "}
@@ -291,26 +392,38 @@ export default async function GenerateSchedulePage({
                 </div>
                 {selectedRun.status === "DRAFT" ? (
                   <div className="flex flex-wrap items-center gap-2">
-                    <form action={commitScheduleRunAction}>
-                      <input type="hidden" name="runId" value={selectedRun.id} />
-                      <input
-                        type="hidden"
-                        name="semesterId"
-                        value={selectedRun.semesterId}
-                      />
-                      <input type="hidden" name="returnTo" value={returnTo} />
-                      <ConfirmSubmit
-                        variant="primary"
-                        confirmVariant="primary"
-                        confirmLabel="Ya, terapkan"
-                        pendingText="Menerapkan..."
-                        title="Terapkan draft ke jadwal?"
-                        message="Baris yang valid akan ditambahkan sebagai jadwal. Baris yang bentrok akan dilewati."
-                      >
-                        <CheckCircle2 className="h-4 w-4" />
-                        Commit ke Jadwal
-                      </ConfirmSubmit>
-                    </form>
+                    {selectedRun.payload &&
+                    selectedRun.payload.stats.unscheduledPeriods === 0 ? (
+                      <form action={commitScheduleRunAction}>
+                        <input
+                          type="hidden"
+                          name="runId"
+                          value={selectedRun.id}
+                        />
+                        <input
+                          type="hidden"
+                          name="semesterId"
+                          value={selectedRun.semesterId}
+                        />
+                        <input type="hidden" name="returnTo" value={returnTo} />
+                        <ConfirmSubmit
+                          variant="primary"
+                          confirmVariant="primary"
+                          confirmLabel="Ya, terapkan"
+                          pendingText="Menerapkan..."
+                          title="Terapkan draft ke jadwal?"
+                          message="Draft sudah penuh. Commit akan menolak bila ada slot yang berubah menjadi kosong."
+                        >
+                          <CheckCircle2 className="h-4 w-4" />
+                          Commit ke Jadwal
+                        </ConfirmSubmit>
+                      </form>
+                    ) : (
+                      <Alert variant="warning" className="max-w-md">
+                        Draft ini masih memiliki slot kosong. Commit dinonaktifkan;
+                        perbaiki konfigurasi lalu buat pratinjau ulang.
+                      </Alert>
+                    )}
                     <form action={cancelScheduleRunAction}>
                       <input type="hidden" name="runId" value={selectedRun.id} />
                       <input type="hidden" name="returnTo" value={returnTo} />
@@ -353,6 +466,17 @@ export default async function GenerateSchedulePage({
                       />
                     </div>
 
+                    {selectedRun.payload.skippedClasses &&
+                    selectedRun.payload.skippedClasses.length > 0 ? (
+                      <Alert variant="info">
+                        Kelas dilewati karena sudah punya jadwal aktif:{" "}
+                        {selectedRun.payload.skippedClasses
+                          .map((row) => row.label)
+                          .join(", ")}
+                        . Edit jadwal kelas tersebut di menu Jadwal.
+                      </Alert>
+                    ) : null}
+
                     {selectedRun.payload.unscheduled.length > 0 ? (
                       <div className="space-y-2">
                         <p className="flex items-center gap-2 text-sm font-semibold text-amber-700">
@@ -389,36 +513,16 @@ export default async function GenerateSchedulePage({
                         icon={<CalendarClock className="h-8 w-8" />}
                       />
                     ) : (
-                      <Table containerClassName={TABLE_SCROLL_CLASS}>
-                        <TableHeader sticky>
-                          <TableRow>
-                            <TableHead>Hari</TableHead>
-                            <TableHead>Jam</TableHead>
-                            <TableHead>Kelas</TableHead>
-                            <TableHead>Mapel</TableHead>
-                            <TableHead>Guru</TableHead>
-                          </TableRow>
-                        </TableHeader>
-                        <TableBody>
-                          {selectedRun.payload.rows.map((row, index) => (
-                            <TableRow
-                              key={`${row.classId}-${row.subjectId}-${row.dayOfWeek}-${row.periodStart}-${index}`}
-                            >
-                              <TableCell>
-                                {DAY_NAMES[row.dayOfWeek - 1]}
-                              </TableCell>
-                              <TableCell>
-                                {row.periodStart === row.periodEnd
-                                  ? `Jam ${row.periodStart}`
-                                  : `Jam ${row.periodStart}–${row.periodEnd}`}
-                              </TableCell>
-                              <TableCell>{row.classLabel}</TableCell>
-                              <TableCell>{row.subjectName}</TableCell>
-                              <TableCell>{row.teacherName}</TableCell>
-                            </TableRow>
-                          ))}
-                        </TableBody>
-                      </Table>
+                      <ScheduleDraftPreview
+                        rows={selectedRun.payload.rows}
+                        days={
+                          selectedRun.payload.options.days ??
+                          readiness.activeDays.map((day) => ({
+                            dayOfWeek: day.dayOfWeek,
+                            periods: day.lessonPeriods,
+                          }))
+                        }
+                      />
                     )}
                   </>
                 ) : (
@@ -475,7 +579,7 @@ export default async function GenerateSchedulePage({
                             : "—"}
                         </TableCell>
                         <TableCell>
-                          <div className="flex justify-end">
+                          <div className="flex flex-wrap justify-end gap-1">
                             <Link
                               href={`/jadwal/generate?semesterId=${selectedSemester.id}&runId=${run.id}`}
                               className={buttonVariants({
@@ -485,6 +589,33 @@ export default async function GenerateSchedulePage({
                             >
                               Lihat
                             </Link>
+                            {run.status !== "COMMITTED" ? (
+                              <form action={deleteScheduleRunAction}>
+                                <input
+                                  type="hidden"
+                                  name="runId"
+                                  value={run.id}
+                                />
+                                <input
+                                  type="hidden"
+                                  name="returnTo"
+                                  value={returnTo}
+                                />
+                                <ConfirmSubmit
+                                  variant="ghost"
+                                  size="sm"
+                                  className="text-red-600 hover:bg-red-50 hover:text-red-700"
+                                  confirmVariant="danger"
+                                  confirmLabel="Ya, hapus"
+                                  pendingText="Menghapus..."
+                                  title="Hapus riwayat generator?"
+                                  message="Riwayat ini akan dihapus permanen. Jadwal yang sudah di-commit tidak terpengaruh."
+                                >
+                                  <Trash2 className="h-3.5 w-3.5" />
+                                  Hapus
+                                </ConfirmSubmit>
+                              </form>
+                            ) : null}
                           </div>
                         </TableCell>
                       </TableRow>

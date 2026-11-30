@@ -9,7 +9,8 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
-import { Button, buttonVariants } from "@/components/ui/button";
+import { buttonVariants } from "@/components/ui/button";
+import { NavigationSubmitButton } from "@/components/ui/navigation-submit-button";
 import { cn } from "@/lib/utils";
 
 export function FilterBar({
@@ -43,7 +44,9 @@ export function FilterBar({
         >
           {children}
           <div className="flex flex-wrap items-center gap-2 md:col-span-full">
-            <Button type="submit">{submitLabel}</Button>
+            <NavigationSubmitButton pendingText="Memuat...">
+              {submitLabel}
+            </NavigationSubmitButton>
             <Link
               href={resetHref}
               className={buttonVariants({ variant: "ghost" })}

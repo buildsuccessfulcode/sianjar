@@ -15,6 +15,7 @@ export const PERMISSIONS = [
   "execute:promotion",
   "cancel:promotion_batch",
   "read:audit_log",
+  "delete:audit_log",
   "read:nilai_own",
   "manage:nilai_own",
   "read:nilai_all",

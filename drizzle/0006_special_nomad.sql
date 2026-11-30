@@ -1,0 +1,2 @@
+ALTER TABLE "class_subjects" ADD COLUMN "session_periods" smallint;--> statement-breakpoint
+ALTER TABLE "class_subjects" ADD CONSTRAINT "chk_class_subject_session_periods" CHECK ("class_subjects"."session_periods" IS NULL OR "class_subjects"."session_periods" BETWEEN 1 AND 40);

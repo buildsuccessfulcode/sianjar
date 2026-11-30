@@ -25,6 +25,7 @@ export function BulkClassSubjectsForm({
   const [query, setQuery] = useState("");
   const [selected, setSelected] = useState<Record<string, string>>({});
   const [quickPeriods, setQuickPeriods] = useState(DEFAULT_PERIODS);
+  const [quickSession, setQuickSession] = useState("");
 
   const filtered = useMemo(() => {
     const term = query.trim().toLowerCase();
@@ -82,10 +83,18 @@ export function BulkClassSubjectsForm({
       <input type="hidden" name="classId" value={classId} />
       {selectedIds.map((id) => (
         <input
-          key={id}
+          key={`subject_${id}`}
           type="hidden"
           name={`subject_${id}`}
           value={selected[id] || "1"}
+        />
+      ))}
+      {selectedIds.map((id) => (
+        <input
+          key={`session_${id}`}
+          type="hidden"
+          name={`session_${id}`}
+          value={quickSession}
         />
       ))}
 
@@ -154,6 +163,24 @@ export function BulkClassSubjectsForm({
           <Wand2 className="h-4 w-4" />
           Terapkan
         </Button>
+        <div className="space-y-1.5">
+          <label
+            htmlFor="quickSession"
+            className="text-xs font-medium text-slate-600"
+          >
+            JP per pertemuan (opsional)
+          </label>
+          <Input
+            id="quickSession"
+            type="number"
+            min={1}
+            max={40}
+            placeholder="Otomatis"
+            value={quickSession}
+            onChange={(event) => setQuickSession(event.target.value)}
+            className="h-9 w-24 py-1.5"
+          />
+        </div>
       </div>
 
       <div className="max-h-80 divide-y divide-slate-100 overflow-y-auto rounded-lg border border-slate-200">
@@ -227,7 +254,8 @@ export function BulkClassSubjectsForm({
         </p>
       ) : (
         <p className="text-xs text-slate-500">
-          Centang mapel yang ingin ditambahkan, lalu atur JP per minggu.
+          Centang mapel yang ingin ditambahkan, lalu atur JP per minggu dan
+          opsional JP per pertemuan.
         </p>
       )}
     </>

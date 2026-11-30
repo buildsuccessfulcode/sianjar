@@ -8,12 +8,15 @@ import {
   eq,
   gte,
   ilike,
+  inArray,
+  lt,
   lte,
   or,
 } from "drizzle-orm";
 
 import { auditLogs, users } from "@/db/schema";
-import { getDb } from "@/lib/db";
+import { writeAudit } from "@/lib/audit";
+import { getDb, getDbPool } from "@/lib/db";
 import {
   likePattern,
   normalizePagination,
@@ -142,4 +145,117 @@ export async function listAuditFilterOptions() {
     actions: actions.map((row) => row.value),
     entityTypes: entityTypes.map((row) => row.value),
   };
+}
+
+const DELETE_CHUNK = 2000;
+
+async function deleteAuditIds(
+  tx: Parameters<Parameters<ReturnType<typeof getDbPool>["transaction"]>[0]>[0],
+  ids: string[],
+) {
+  for (let index = 0; index < ids.length; index += DELETE_CHUNK) {
+    await tx
+      .delete(auditLogs)
+      .where(inArray(auditLogs.id, ids.slice(index, index + DELETE_CHUNK)));
+  }
+}
+
+async function auditIdsByFilters(filters: AuditLogFilters) {
+  const conditions = auditConditions(filters);
+  const rows = await getDb()
+    .select({ id: auditLogs.id })
+    .from(auditLogs)
+    .innerJoin(users, eq(auditLogs.actorId, users.id))
+    .where(and(...conditions));
+  return rows.map((row) => row.id);
+}
+
+export async function deleteAuditLog(id: string, actorId: string) {
+  const [existing] = await getDb()
+    .select({
+      id: auditLogs.id,
+      action: auditLogs.action,
+      entityType: auditLogs.entityType,
+      entityId: auditLogs.entityId,
+      createdAt: auditLogs.createdAt,
+    })
+    .from(auditLogs)
+    .where(eq(auditLogs.id, id))
+    .limit(1);
+  if (!existing) return { deleted: 0 };
+
+  await getDbPool().transaction(async (tx) => {
+    await tx.delete(auditLogs).where(eq(auditLogs.id, id));
+    await writeAudit(tx, {
+      actorId,
+      action: "audit.delete",
+      entityType: "audit_log",
+      entityId: id,
+      payload: {
+        action: existing.action,
+        entityType: existing.entityType,
+        entityId: existing.entityId,
+        createdAt: existing.createdAt,
+      },
+    });
+  });
+
+  return { deleted: 1 };
+}
+
+export async function deleteAuditLogsByFilters(
+  filters: AuditLogFilters,
+  actorId: string,
+) {
+  const ids = await auditIdsByFilters(filters);
+  if (ids.length === 0) return { deleted: 0 };
+
+  await getDbPool().transaction(async (tx) => {
+    await deleteAuditIds(tx, ids);
+    await writeAudit(tx, {
+      actorId,
+      action: "audit.purge",
+      entityType: "audit_log",
+      payload: {
+        mode: "filter",
+        count: ids.length,
+        filters: {
+          q: filters.q,
+          action: filters.action,
+          entityType: filters.entityType,
+          dateFrom: filters.dateFrom,
+          dateTo: filters.dateTo,
+        },
+      },
+    });
+  });
+
+  return { deleted: ids.length };
+}
+
+export async function purgeAuditLogsOlderThan(
+  months: number,
+  actorId: string,
+) {
+  const cutoff = new Date();
+  cutoff.setMonth(cutoff.getMonth() - months);
+
+  const [totalRow] = await getDb()
+    .select({ total: count(auditLogs.id) })
+    .from(auditLogs)
+    .where(lt(auditLogs.createdAt, cutoff));
+  const total = Number(totalRow?.total ?? 0);
+  if (total === 0) return { deleted: 0, cutoff };
+
+  await getDbPool().transaction(async (tx) => {
+    await tx.delete(auditLogs).where(lt(auditLogs.createdAt, cutoff));
+    await writeAudit(tx, {
+      actorId,
+      action: "audit.purge",
+      entityType: "audit_log",
+      payload: { mode: "retention", months, cutoff, count: total },
+    });
+  });
+
+  return { deleted: total, cutoff };
 }

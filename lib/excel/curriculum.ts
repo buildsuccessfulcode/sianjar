@@ -14,6 +14,7 @@ export type CurriculumWorkbookRow = {
   classLabel: string;
   subjectCode: string;
   weeklyPeriods: number;
+  sessionPeriods: number | null;
 };
 
 export type CurriculumParseResult = {
@@ -21,7 +22,12 @@ export type CurriculumParseResult = {
   errors: { rowNumber: number; message: string }[];
 };
 
-type ColumnKey = "classLabel" | "subjectCode" | "subjectName" | "weeklyPeriods";
+type ColumnKey =
+  | "classLabel"
+  | "subjectCode"
+  | "subjectName"
+  | "weeklyPeriods"
+  | "sessionPeriods";
 
 const COLUMN_ALIASES: Record<ColumnKey, string[]> = {
   classLabel: ["kelas", "class", "rombel", "namakelas"],
@@ -52,6 +58,14 @@ const COLUMN_ALIASES: Record<ColumnKey, string[]> = {
     "jumlahjam",
     "jam",
   ],
+  sessionPeriods: [
+    "jppertemuan",
+    "jp/pertemuan",
+    "jumper",
+    "jampertemuan",
+    "jpsekalipertemuan",
+    "session",
+  ],
 };
 
 const TEMPLATE_HEADERS = [
@@ -59,6 +73,7 @@ const TEMPLATE_HEADERS = [
   "Kode Mapel",
   "Nama Mapel",
   "JP per Minggu",
+  "JP per Pertemuan",
 ];
 
 function normalizeHeader(value: string) {
@@ -172,16 +187,27 @@ export async function parseCurriculumWorkbook(
     const periodsText = cellText(
       row.getCell(headerCells.get("weeklyPeriods")!),
     );
+    const sessionText = headerCells.has("sessionPeriods")
+      ? cellText(row.getCell(headerCells.get("sessionPeriods")!))
+      : "";
 
-    if (!classLabel && !subjectCode && !subjectName && !periodsText) {
+    if (
+      !classLabel &&
+      !subjectCode &&
+      !subjectName &&
+      !periodsText &&
+      !sessionText
+    ) {
       continue;
     }
 
     const weeklyPeriods = parsePeriods(periodsText);
+    const sessionPeriods = parsePeriods(sessionText) ?? null;
     const parsed = curriculumImportRowSchema.safeParse({
       classLabel,
       subjectCode,
       weeklyPeriods,
+      sessionPeriods,
     });
     if (!parsed.success) {
       errors.push({
@@ -197,6 +223,7 @@ export async function parseCurriculumWorkbook(
       classLabel: parsed.data.classLabel,
       subjectCode: parsed.data.subjectCode,
       weeklyPeriods: parsed.data.weeklyPeriods,
+      sessionPeriods: parsed.data.sessionPeriods,
     });
   }
 
@@ -224,6 +251,7 @@ export async function buildCurriculumImportTemplate({
     { header: TEMPLATE_HEADERS[1], key: "subjectCode", width: 18 },
     { header: TEMPLATE_HEADERS[2], key: "subjectName", width: 38 },
     { header: TEMPLATE_HEADERS[3], key: "weeklyPeriods", width: 16 },
+    { header: TEMPLATE_HEADERS[4], key: "sessionPeriods", width: 18 },
   ];
 
   const headerRow = worksheet.getRow(1);
@@ -250,6 +278,7 @@ export async function buildCurriculumImportTemplate({
         subjectName:
           subjectNameByCode.get(normalizeSubjectCode(row.subjectCode)) ?? "",
         weeklyPeriods: row.weeklyPeriods,
+        sessionPeriods: null,
       })),
     );
   }
@@ -257,7 +286,8 @@ export async function buildCurriculumImportTemplate({
   worksheet.getColumn("classLabel").numFmt = "@";
   worksheet.getColumn("subjectCode").numFmt = "@";
   worksheet.getColumn("weeklyPeriods").numFmt = "0";
-  worksheet.autoFilter = "A1:D1";
+  worksheet.getColumn("sessionPeriods").numFmt = "0";
+  worksheet.autoFilter = "A1:E1";
 
   const validations = worksheet as unknown as {
     dataValidations: {
@@ -316,6 +346,16 @@ export async function buildCurriculumImportTemplate({
     errorTitle: "JP tidak valid",
     error: "JP per minggu harus bilangan bulat 1 sampai 40.",
   });
+  validations.dataValidations.add(`E2:E${dataRangeEnd}`, {
+    type: "whole",
+    operator: "between",
+    allowBlank: true,
+    formulae: [1, 40],
+    showErrorMessage: true,
+    errorTitle: "JP per pertemuan tidak valid",
+    error:
+      "JP per pertemuan harus bilangan bulat 1 sampai 40, atau kosongkan untuk otomatis.",
+  });
 
   const guide = workbook.addWorksheet("Petunjuk");
   guide.getColumn(1).width = 110;
@@ -333,11 +373,14 @@ export async function buildCurriculumImportTemplate({
       "4. JP per Minggu adalah bilangan bulat 1 sampai 40. Baris dengan kelas dan mapel yang sama akan dijumlahkan.",
     ],
     [
-      "5. Jika mapel sudah ada di kelas tersebut, JP akan diperbarui selama tidak lebih kecil dari total JP guru.",
+      "5. JP per Pertemuan (opsional) membuat JP dijadwalkan sebagai blok utuh yang tidak dipecah, mis. 4 berarti 4 JP berurutan sekali pertemuan; sisa JP menjadi sesi terakhir lebih pendek. Kosongkan untuk pertemuan otomatis.",
     ],
-    ["6. Import dibatalkan seluruhnya bila ada baris yang tidak valid."],
     [
-      `7. Maksimal ${MAX_CURRICULUM_IMPORT_ROWS} baris dan ukuran file maksimal 5 MB.`,
+      "6. Jika mapel sudah ada di kelas tersebut, JP akan diperbarui selama tidak lebih kecil dari total JP guru.",
+    ],
+    ["7. Import dibatalkan seluruhnya bila ada baris yang tidak valid."],
+    [
+      `8. Maksimal ${MAX_CURRICULUM_IMPORT_ROWS} baris dan ukuran file maksimal 5 MB.`,
     ],
   ]);
   guide.getRow(1).font = { bold: true, size: 14 };

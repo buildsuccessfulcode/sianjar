@@ -15,6 +15,7 @@ import {
 } from "@/components/ui/card";
 import { Field, Input, Select } from "@/components/ui/form";
 import { ModalForm } from "@/components/ui/modal-form";
+import { NavigationSubmitButton } from "@/components/ui/navigation-submit-button";
 import { PageHeader } from "@/components/ui/page-header";
 import {
   Table,
@@ -212,12 +213,9 @@ export default async function GradingSchemePage({
                 ))}
               </Select>
             </Field>
-            <button
-              type="submit"
-              className={buttonVariants({ variant: "secondary" })}
-            >
+            <NavigationSubmitButton variant="secondary" pendingText="Memuat...">
               Tampilkan
-            </button>
+            </NavigationSubmitButton>
           </form>
         </CardContent>
       </Card>

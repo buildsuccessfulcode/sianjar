@@ -37,7 +37,7 @@ Jika schema berubah: `npm run db:generate` lalu `npm run db:migrate`, dan update
 | Jadwal + copy jadwal | `data-access/schedules.ts` |
 | Jurnal + absensi/rekap | `data-access/journals.ts` |
 | Kurikulum + pembagian guru | `data-access/curriculum.ts` |
-| Generator jadwal | `data-access/schedule-generation.ts` |
+| Generator jadwal (heuristik + CP-SAT) | `data-access/schedule-generation.ts`, `lib/schedule-generator/engine.ts`, `lib/schedule-generator/cp-sat.ts` |
 | Nilai + asesmen + skema | `data-access/grading.ts` |
 | Validasi form | `lib/validators/*` |
 | Permission | `lib/permissions.ts`, `lib/dal.ts` |
@@ -56,6 +56,7 @@ Jika schema berubah: `npm run db:generate` lalu `npm run db:migrate`, dan update
 - Semester aktif harus berada pada tahun ajaran aktif.
 - Jadwal per semester; JP mapel (`class_subjects`) dan pembagian guru (`teaching_assignments`) per tahun ajaran.
 - Jurnal, absensi, dan nilai final tidak boleh dihapus permanen.
+- `class_subjects.session_periods` (> 1) = blok utuh yang tidak boleh dipecah (mis. Olahraga 4 JP); sisa `weekly_periods % session_periods` menjadi sesi terakhir lebih pendek. Tiap `teaching_assignments.weekly_periods` untuk mapel strict harus `>= session_periods`.
 
 ## Kebijakan Nonaktifkan vs Hapus
 
@@ -71,6 +72,7 @@ Guard hapus ada di `data-access/master.ts` dan `data-access/grading.ts`. Audit a
 ## Gotcha yang sering bikin bug
 
 - `schedules` memakai soft delete (`deleted_at`); pastikan query operasional memfilter `deleted_at IS NULL`.
+- Generator: heuristik dulu; jika masih ada slot kosong baru memuat CP-SAT (`or-tools-wasm`, dynamic import). Generate ditolak bila solver `INFEASIBLE`/`UNKNOWN`; commit menyisakan coverage check dan rollback jika ada jam kosong. Jangan menghapus `serverExternalPackages`/`outputFileTracingExcludes` untuk `or-tools-wasm` (WASM bisa gagal load atau function membengkak >250 MB).
 - Filter semester aktif: `getActiveSemester()` membutuhkan tahun ajaran aktif juga.
 - Jurnal harus terikat jadwal; jika belum ada jadwal di semester aktif, jurnal/monitoring kosong.
 - Rekap absensi memakai enrollment saat laporan dibuat; siswa pindah kelas bisa membuat angka historis sedikit berbeda.

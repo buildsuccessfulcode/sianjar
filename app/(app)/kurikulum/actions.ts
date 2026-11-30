@@ -8,7 +8,6 @@ import {
   createClassSubjects,
   deleteClassSubject,
   importClassSubjects,
-  setTeachingAssignments,
   updateClassSubject,
 } from "@/data-access/curriculum";
 import { listClasses, listSubjects } from "@/data-access/master";
@@ -25,7 +24,7 @@ import { classLabel } from "@/lib/utils";
 import {
   classSubjectSchema,
   classSubjectsBulkSchema,
-  teachingAssignmentsSchema,
+  classSubjectUpdateSchema,
 } from "@/lib/validators/curriculum";
 import type { ActionState } from "@/lib/validators/common";
 
@@ -45,25 +44,36 @@ export async function saveClassSubject(
   try {
     const user = await assertPermission("manage:kurikulum");
     if (id) {
-      const weeklyPeriods = Number(formData.get("weeklyPeriods"));
-      const parsed = classSubjectSchema.safeParse({
-        classId: formData.get("classId"),
-        subjectId: formData.get("subjectId"),
-        weeklyPeriods,
+      const assignments: { teacherId: string; weeklyPeriods: number }[] = [];
+      for (const [key, value] of formData.entries()) {
+        if (!key.startsWith("teacher_")) continue;
+        const periodValue = Number(value);
+        if (!Number.isFinite(periodValue) || periodValue <= 0) continue;
+        assignments.push({
+          teacherId: key.slice("teacher_".length),
+          weeklyPeriods: periodValue,
+        });
+      }
+      const parsed = classSubjectUpdateSchema.safeParse({
+        classSubjectId: id,
+        weeklyPeriods: Number(formData.get("weeklyPeriods")),
+        sessionPeriods: formData.get("sessionPeriods"),
+        assignments,
       });
       if (!parsed.success) {
         return {
           status: "error",
-          message: "Periksa kembali JP mapel.",
+          message: "Periksa kembali JP mapel dan pembagian guru.",
           fieldErrors: parsed.error.flatten().fieldErrors,
         };
       }
-      await updateClassSubject(id, parsed.data.weeklyPeriods, user.id);
+      await updateClassSubject(parsed.data, user.id);
     } else {
       const parsed = classSubjectSchema.safeParse({
         classId: formData.get("classId"),
         subjectId: formData.get("subjectId"),
         weeklyPeriods: formData.get("weeklyPeriods"),
+        sessionPeriods: formData.get("sessionPeriods"),
       });
       if (!parsed.success) {
         return {
@@ -96,12 +106,22 @@ export async function saveClassSubjectsBulk(
   let result: Awaited<ReturnType<typeof createClassSubjects>>;
   try {
     const user = await assertPermission("manage:kurikulum");
-    const entries: { subjectId: string; weeklyPeriods: FormDataEntryValue }[] =
-      [];
+    const weeklyBySubject = new Map<string, FormDataEntryValue>();
+    const sessionBySubject = new Map<string, FormDataEntryValue>();
     for (const [key, value] of formData.entries()) {
-      if (!key.startsWith("subject_")) continue;
-      entries.push({ subjectId: key.slice("subject_".length), weeklyPeriods: value });
+      if (key.startsWith("subject_")) {
+        weeklyBySubject.set(key.slice("subject_".length), value);
+      } else if (key.startsWith("session_")) {
+        sessionBySubject.set(key.slice("session_".length), value);
+      }
     }
+    const entries = [...weeklyBySubject.entries()].map(
+      ([subjectId, weeklyPeriods]) => ({
+        subjectId,
+        weeklyPeriods,
+        sessionPeriods: sessionBySubject.get(subjectId) ?? null,
+      }),
+    );
     const parsed = classSubjectsBulkSchema.safeParse({
       classId: formData.get("classId"),
       entries,
@@ -222,6 +242,7 @@ export async function importCurriculum(
       classId: string;
       subjectId: string;
       weeklyPeriods: number;
+      sessionPeriods: number | null;
     }[] = [];
     const resolveErrors: { rowNumber: number; message: string }[] = [];
     for (const row of parsed.rows) {
@@ -249,6 +270,7 @@ export async function importCurriculum(
         classId: classRow.id,
         subjectId: subjectRow.id,
         weeklyPeriods: row.weeklyPeriods,
+        sessionPeriods: row.sessionPeriods,
       });
     }
 
@@ -282,48 +304,4 @@ export async function removeClassSubject(formData: FormData) {
   }
   revalidate();
   redirect(redirectWithFlash(formData, PATH, "success", "Mapel kelas dihapus."));
-}
-
-export async function saveTeachingAssignments(
-  _state: ActionState,
-  formData: FormData,
-): Promise<ActionState> {
-  const classSubjectId = String(formData.get("classSubjectId") ?? "");
-  try {
-    const user = await assertPermission("manage:kurikulum");
-    const assignments: { teacherId: string; weeklyPeriods: number }[] = [];
-    for (const [key, value] of formData.entries()) {
-      if (!key.startsWith("teacher_")) continue;
-      const periodValue = Number(value);
-      if (!Number.isFinite(periodValue) || periodValue <= 0) continue;
-      assignments.push({
-        teacherId: key.slice("teacher_".length),
-        weeklyPeriods: periodValue,
-      });
-    }
-    const parsed = teachingAssignmentsSchema.safeParse({
-      classSubjectId,
-      assignments,
-    });
-    if (!parsed.success) {
-      return {
-        status: "error",
-        message: "Periksa kembali pembagian JP guru.",
-        fieldErrors: parsed.error.flatten().fieldErrors,
-      };
-    }
-    await setTeachingAssignments(parsed.data, user.id);
-  } catch (error) {
-    return { status: "error", message: errorMessage(error) };
-  }
-
-  revalidate();
-  redirect(
-    redirectWithFlash(
-      formData,
-      PATH,
-      "success",
-      "Pembagian JP guru disimpan.",
-    ),
-  );
 }

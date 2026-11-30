@@ -23,6 +23,7 @@ import { FilterBar } from "@/components/ui/filter-bar";
 import { Checkbox, Field, Select } from "@/components/ui/form";
 import { HiddenParams } from "@/components/ui/hidden-params";
 import { ListQueryHidden } from "@/components/ui/list-query-hidden";
+import { NavigationSubmitButton } from "@/components/ui/navigation-submit-button";
 import { PageHeader } from "@/components/ui/page-header";
 import { Pagination } from "@/components/ui/pagination";
 import { SearchField } from "@/components/ui/search-field";
@@ -249,12 +250,9 @@ export default async function PromotionPage({
               </Select>
             </Field>
             <div className="flex items-end">
-              <button
-                type="submit"
-                className="h-11 w-full rounded-md bg-indigo-600 px-4 text-sm font-medium text-white hover:bg-indigo-700"
-              >
+              <NavigationSubmitButton className="w-full" pendingText="Memuat...">
                 Tampilkan Pratinjau
-              </button>
+              </NavigationSubmitButton>
             </div>
           </form>
         </CardContent>

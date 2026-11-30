@@ -58,6 +58,7 @@ Kebijakan: lakukan audit dependency berkala, update patch/minor lebih dulu, dan 
 - **Tidak memakai Auth.js adapter.** Sesi JWT; `users` dan `user_roles` dibaca pada saat authorize/login. Ini menghindari tabel adapter tambahan.
 - **Server Actions adalah mutation layer.** Tidak ada route API CRUD kecuali export Excel (rekap absensi dan nilai akhir) serta unduh template import. Server Action upload memakai `bodySizeLimit: "6mb"` (file dibatasi 5 MB).
 - **Form menggunakan native form + `useActionState`/`useFormStatus`.** Zod adalah sumber validasi tunggal.
+- **Generator jadwal memakai CP-SAT (`or-tools-wasm`).** Heuristik greedy tetap menjadi jalur cepat; bila masih ada slot kosong, `lib/schedule-generator/cp-sat.ts` memanggil CP-SAT (WASM) dengan tiap slot kelas sebagai hard constraint `addExactlyOne`. Generate ditolak bila solver `INFEASIBLE`/`UNKNOWN`, dan commit memvalidasi coverage penuh. `next.config.ts` memakai `serverExternalPackages: ["or-tools-wasm"]` + `outputFileTracingExcludes` agar hanya WASM CP-SAT (~18 MB) yang ikut ke function Vercel.
 
 ---
 
@@ -152,8 +153,9 @@ lib/
   utils.ts                       cn(), format helper
   pagination.ts                  parse page/perPage/sort + metadata + URL builder
   grading/calculate.ts           rumus nilai formatif/sumatif/absensi/final (murni)
-  schedule-generator/engine.ts   engine generator murni (greedy + restart)
-  schedule-generator/types.ts    tipe input/output generator
+  schedule-generator/engine.ts   orkestrasi generator: heuristik greedy/restart/repair, fallback CP-SAT, status solver
+  schedule-generator/cp-sat.ts   model CP-SAT (WASM) dengan hard constraint tiap slot kelas terisi (server-only via dynamic import)
+  schedule-generator/types.ts    tipe input/output generator + status solver
   excel/students.ts              template + parsing Excel import siswa (server-only)
   excel/curriculum.ts            template + parsing Excel import kurikulum kelas (server-only)
   excel/attendance-recap.ts      builder workbook laporan analitik rekap absensi (server-only)
@@ -168,7 +170,7 @@ data-access/                    query + aturan bisnis + otorisasi
   semester-days.ts               hari aktif per semester
   curriculum.ts                  JP mapel per kelas + pembagian guru
   grading.ts                     kategori, skema, asesmen, nilai, absensi, finalisasi/lock
-  schedule-generation.ts         readiness, draft run, commit/cancel generator
+  schedule-generation.ts         readiness, draft run, commit/cancel/hapus generator
   calendar.ts                    event kalender libur/ujian + lookup tanggal
   journals.ts
   promotions.ts
@@ -547,6 +549,7 @@ Build memakai `DATABASE_URL` dummy bila perlu, karena halaman dashboard dynamic 
 - Neon: gunakan pooled connection; pantau CU-hours.
 - Vercel Hobby hanya untuk non-komersial.
 - Region: Singapore (`sin1`) untuk latensi Indonesia.
+- Generator CP-SAT berjalan di Node runtime (WASM). Aktifkan **Fluid compute** (Hobby: maks 300 detik, 2 GB / 1 vCPU) agar solver punya waktu; UI membatasi `timeLimitSeconds` (default 20). Function hanya membawa WASM CP-SAT (~18 MB) berkat `outputFileTracingExcludes` di `next.config.ts`.
 
 ---
 

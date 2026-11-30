@@ -1,7 +1,7 @@
 "use client";
 
 import { Loader2 } from "lucide-react";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useFormStatus } from "react-dom";
 
 import { Button, type ButtonProps } from "@/components/ui/button";
@@ -26,13 +26,17 @@ export function ConfirmSubmit({
 }) {
   const { pending } = useFormStatus();
   const [open, setOpen] = useState(false);
+  const formRef = useRef<HTMLFormElement | null>(null);
 
   return (
     <>
       <Button
         type="button"
         disabled={pending}
-        onClick={() => setOpen(true)}
+        onClick={(event) => {
+          formRef.current = event.currentTarget.form;
+          setOpen(true);
+        }}
         {...props}
       >
         {pending ? (
@@ -65,7 +69,7 @@ export function ConfirmSubmit({
             disabled={pending}
             onClick={(event) => {
               event.preventDefault();
-              const form = event.currentTarget.form;
+              const form = formRef.current ?? event.currentTarget.form;
               setOpen(false);
               form?.requestSubmit();
             }}

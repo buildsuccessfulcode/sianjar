@@ -7,6 +7,7 @@ import {
   cancelScheduleRun,
   commitScheduleRun,
   createScheduleRun,
+  deleteScheduleRun,
 } from "@/data-access/schedule-generation";
 import { assertPermission } from "@/lib/dal";
 import { errorMessage, ValidationError } from "@/lib/errors";
@@ -33,6 +34,7 @@ export async function generateScheduleAction(formData: FormData) {
       semesterId,
       maxConsecutive: formData.get("maxConsecutive"),
       restarts: formData.get("restarts"),
+      timeLimitSeconds: formData.get("timeLimitSeconds"),
     });
     if (!parsed.success) {
       throw new ValidationError(
@@ -42,13 +44,16 @@ export async function generateScheduleAction(formData: FormData) {
     const result = await createScheduleRun(parsed.data, user.id);
     revalidatePath(PATH);
     revalidatePath("/jadwal");
+    const solverNote = result.payload.solver
+      ? ` (${result.payload.solver.status})`
+      : "";
     redirect(
       withRun(
         semesterId,
         result.run.id,
       ) +
         `&success=${encodeURIComponent(
-          `Pratinjau dibuat: ${result.payload.rows.length} blok, ${result.payload.unscheduled.length} slot gagal.`,
+          `Pratinjau dibuat${solverNote}: ${result.payload.rows.length} blok, semua slot terisi.`,
         )}`,
     );
   } catch (error) {
@@ -103,6 +108,36 @@ export async function cancelScheduleRunAction(formData: FormData) {
       resolveReturnTo(formData, PATH),
       "success",
       "Draft generator dibatalkan.",
+    ),
+  );
+}
+
+export async function deleteScheduleRunAction(formData: FormData) {
+  const runId = String(formData.get("runId") ?? "");
+  try {
+    const user = await assertPermission("manage:jadwal");
+    const parsed = scheduleRunActionSchema.safeParse({ runId });
+    if (!parsed.success) {
+      throw new ValidationError("Riwayat generator tidak valid.");
+    }
+    await deleteScheduleRun(parsed.data.runId, user.id);
+    revalidatePath(PATH);
+  } catch (error) {
+    redirect(
+      redirectWithFlash(
+        formData,
+        resolveReturnTo(formData, PATH),
+        "error",
+        errorMessage(error),
+      ),
+    );
+  }
+  redirect(
+    redirectWithFlash(
+      formData,
+      resolveReturnTo(formData, PATH),
+      "success",
+      "Riwayat generator dihapus.",
     ),
   );
 }

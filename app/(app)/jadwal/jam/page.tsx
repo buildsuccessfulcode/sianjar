@@ -13,7 +13,7 @@ import {
 
 import { Alert } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
-import { Button, buttonVariants } from "@/components/ui/button";
+import { buttonVariants } from "@/components/ui/button";
 import {
   Card,
   CardContent,
@@ -26,8 +26,10 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { FilterBar } from "@/components/ui/filter-bar";
 import { Checkbox, Field, Input, Select } from "@/components/ui/form";
 import { ModalForm } from "@/components/ui/modal-form";
+import { NavigationSubmitButton } from "@/components/ui/navigation-submit-button";
 import { PageHeader } from "@/components/ui/page-header";
 import { SearchField } from "@/components/ui/search-field";
+import { SubmitButton } from "@/components/ui/submit-button";
 import { getActiveSemester, listSemesters } from "@/data-access/master";
 import { listSemesterDays } from "@/data-access/semester-days";
 import {
@@ -314,12 +316,9 @@ export default async function TimeSlotPage({
                 ))}
               </Select>
             </Field>
-            <button
-              type="submit"
-              className="h-11 rounded-md bg-indigo-600 px-4 text-sm font-medium text-white hover:bg-indigo-700"
-            >
+            <NavigationSubmitButton pendingText="Memuat...">
               Tampilkan
-            </button>
+            </NavigationSubmitButton>
           </form>
         </CardContent>
       </Card>
@@ -357,9 +356,9 @@ export default async function TimeSlotPage({
                   />
                 ))}
               </div>
-              <Button type="submit" size="sm">
+              <SubmitButton size="sm" pendingText="Menyimpan...">
                 Simpan Hari Aktif
-              </Button>
+              </SubmitButton>
             </form>
           </CardContent>
         </Card>

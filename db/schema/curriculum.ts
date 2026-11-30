@@ -24,6 +24,7 @@ export const classSubjects = pgTable(
       .notNull()
       .references(() => subjects.id),
     weeklyPeriods: smallint("weekly_periods").notNull(),
+    sessionPeriods: smallint("session_periods"),
     isActive: boolean("is_active").notNull().default(true),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
@@ -38,6 +39,10 @@ export const classSubjects = pgTable(
     check(
       "chk_class_subject_weekly_periods",
       sql`${t.weeklyPeriods} BETWEEN 1 AND 40`,
+    ),
+    check(
+      "chk_class_subject_session_periods",
+      sql`${t.sessionPeriods} IS NULL OR ${t.sessionPeriods} BETWEEN 1 AND 40`,
     ),
   ],
 );

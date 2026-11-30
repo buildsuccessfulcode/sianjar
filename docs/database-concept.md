@@ -393,10 +393,11 @@ PK `(semester_id, day_of_week)`. Setiap semester memiliki 7 baris; default aktif
 | `class_id` | uuid | FK `classes(id)` RESTRICT |
 | `subject_id` | uuid | FK `subjects(id)` RESTRICT |
 | `weekly_periods` | smallint | NOT NULL, CHECK 1–40 |
+| `session_periods` | smallint | NULL, CHECK 1–40; ukuran JP satu pertemuan |
 | `is_active` | boolean | NOT NULL DEFAULT true |
 | `created_at`, `updated_at` | timestamptz | NOT NULL DEFAULT now() |
 
-UNIQUE `(class_id, subject_id)`; index `(subject_id)`. Berlaku per kelas pada tahun ajaran dan dipakai kedua semester.
+UNIQUE `(class_id, subject_id)`; index `(subject_id)`. Berlaku per kelas pada tahun ajaran dan dipakai kedua semester. `session_periods` opsional: bila diisi (> 1), generator **wajib** menempatkan JP sebagai blok utuh sebesar nilai ini dan tidak memecahnya menjadi 1 JP (mis. Olahraga 4 JP = satu blok 4 JP). `weekly_periods` dibagi menjadi `floor(W/S)` sesi penuh ditambah satu sesi sisa `W % S` yang boleh lebih pendek. Bila NULL, generator memakai `maxConsecutive` dari opsi generate dan boleh memecah sisa menjadi 1 JP. Invariant aplikasi: `session_periods <= weekly_periods`; untuk mode ketat, tiap jatah guru (`teaching_assignments.weekly_periods`) harus `>= session_periods`.
 
 ### 4.21 `teaching_assignments` — pembagian JP ke guru
 
@@ -424,7 +425,7 @@ Invariant aplikasi: `SUM(teaching_assignments.weekly_periods) = class_subjects.w
 | `committed_at`, `cancelled_at` | timestamptz | NULL |
 | `created_at`, `updated_at` | timestamptz | NOT NULL DEFAULT now() |
 
-Index `(semester_id, status)`, `(created_at)`. Draft tidak mengubah `schedules` sampai commit. Commit memvalidasi ulang hari aktif, periode, konflik guru/kelas, dan mapping guru–mapel.
+Index `(semester_id, status)`, `(created_at)`. Draft tidak mengubah `schedules` sampai commit. Commit memvalidasi ulang hari aktif, periode, konflik guru/kelas, dan mapping guru–mapel. Run berstatus `DRAFT`/`CANCELLED` boleh dihapus permanen (hard delete + audit `schedule.run.delete`); run `COMMITTED` dilindungi karena menjadi jejak penerapan jadwal.
 
 ### 4.23 `semester_calendar_events` — kalender libur/kegiatan
 
@@ -747,6 +748,7 @@ Nilai formatif/sumatif = rata-rata berbobot `(score / max_score × 100)` per mod
 - [x] Hari aktif wajib memiliki minimal satu slot `LESSON` sebelum generator dijalankan.
 - [x] Menonaktifkan hari yang sudah memiliki jadwal ditolak server.
 - [x] Jumlah JP assignment = JP `class_subject`; guru assignment terpetakan di `teacher_subjects`.
+- [x] Total JP efektif per kelas (jumlah `teaching_assignments.weekly_periods`) = kapasitas minggu, yaitu jumlah slot `LESSON` pada hari aktif di `/jadwal/jam`. Kekurangan kapasitas juga error, bukan hanya kelebihan.
 - [x] Draft `schedule_runs` tidak mengubah `schedules` sebelum commit.
 - [x] Rentang event kalender berada di dalam semester, tidak overlap, dan libur tidak menghapus jurnal.
 - [x] Formatif dan sumatif berada di satu tabel `assessments` dengan `mode`; kategori dapat dikonfigurasi.

@@ -28,6 +28,7 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { Checkbox, Field, Input, Select } from "@/components/ui/form";
 import { ListQueryHidden } from "@/components/ui/list-query-hidden";
 import { ModalForm } from "@/components/ui/modal-form";
+import { NavigationSubmitButton } from "@/components/ui/navigation-submit-button";
 import { PageHeader } from "@/components/ui/page-header";
 import { Pagination } from "@/components/ui/pagination";
 import { SearchField } from "@/components/ui/search-field";
@@ -558,12 +559,9 @@ export default async function SchedulePage({
               </>
             ) : null}
             <div className="flex items-end md:col-span-full">
-              <button
-                type="submit"
-                className="h-11 rounded-md bg-indigo-600 px-4 text-sm font-medium text-white hover:bg-indigo-700"
-              >
+              <NavigationSubmitButton pendingText="Memuat...">
                 Terapkan
-              </button>
+              </NavigationSubmitButton>
             </div>
           </form>
         </CardContent>

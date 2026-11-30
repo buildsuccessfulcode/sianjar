@@ -148,6 +148,18 @@ export const TIME_SLOTS: SeedTimeSlot[] = [
   { label: "Jam 11", kind: "LESSON", periodNumber: 11, startTime: "13:55", endTime: "14:30" },
 ];
 
+const FRIDAY_LESSON_LIMIT = 5;
+const FRIDAY_LAST_END = "10:30";
+
+export function timeSlotsForDay(dayOfWeek: number): SeedTimeSlot[] {
+  if (dayOfWeek !== 5) return TIME_SLOTS;
+  return TIME_SLOTS.filter((slot) =>
+    slot.kind === "LESSON"
+      ? (slot.periodNumber ?? 0) <= FRIDAY_LESSON_LIMIT
+      : slot.endTime <= FRIDAY_LAST_END,
+  );
+}
+
 export const SCHEDULES: SeedSchedule[] = [
   { classKey: "10 TSM", subjectCode: "DDPK", teacherKey: "EDI", dayOfWeek: 1, periodStart: 1, periodEnd: 4 },
   { classKey: "10 TSM", subjectCode: "BJW", teacherKey: "MUHTAR", dayOfWeek: 1, periodStart: 5, periodEnd: 6 },

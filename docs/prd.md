@@ -147,12 +147,13 @@ Aplikasi dirancang untuk berjalan di stack gratis pada tahap pilot: Vercel Hobby
 
 **Sebagai** Waka Kurikulum, **saya ingin** menentukan JP mapel per kelas, membagi JP ke guru, lalu membuat jadwal otomatis **agar** penyusunan jadwal lebih cepat dan konsisten.
 
-- Halaman `/kurikulum`: pilih tahun ajaran dan kelas; atur `weekly_periods` per mapel dan pembagian JP ke guru pengampu.
-- Total JP guru harus sama dengan JP mapel; guru harus terpetakan ke mapel.
-- Peringatan bila total JP kelas atau beban guru melebihi kapasitas minggu.
-- Halaman `/jadwal/generate`: readiness (hari aktif, jam, kurikulum, mapping, kapasitas), opsi batas JP berurutan, pratinjau `DRAFT`, commit/cancel, dan riwayat run.
-- Draft tidak mengubah jadwal sampai commit; commit memvalidasi ulang konflik dan mapping.
-- Hasil yang tidak dapat ditempatkan dilaporkan sebagai slot gagal, bukan bentrok.
+- Halaman `/kurikulum`: pilih tahun ajaran dan kelas; atur `weekly_periods` dan `session_periods` (JP per pertemuan, opsional) per mapel, serta pembagian JP ke guru pengampu. Mengisi `session_periods` (> 1) berarti JP dijadwalkan sebagai blok utuh yang tidak boleh dipecah (mis. Olahraga 4 JP = satu blok 4 JP); sisa JP menjadi sesi terakhir yang lebih pendek. Mengosongkannya berarti pertemuan otomatis/fleksibel.
+- Total JP guru harus sama dengan JP mapel; guru harus terpetakan ke mapel. Untuk mapel dengan `session_periods`, tiap jatah guru harus minimal sebesar `session_periods`.
+- Total JP efektif (hasil pembagian JP ke guru) tiap kelas harus sama dengan kapasitas minggu yang diturunkan dari slot `LESSON` di `/jadwal/jam`. Generate ditolak bila total JP kelas kurang atau melebihi kapasitas, atau beban guru melebihi kapasitas; readiness menampilkan error dan tombol pratinjau nonaktif.
+- Halaman `/jadwal/generate`: readiness (hari aktif, jam, kurikulum, mapping, kapasitas), opsi batas JP berurutan (fallback untuk mapel tanpa JP per pertemuan), batas waktu solver CP-SAT, pratinjau `DRAFT`, commit/cancel, dan riwayat run.
+- Draft tidak mengubah jadwal sampai commit; commit memvalidasi ulang konflik, mapping, dan **coverage penuh** (menolak bila ada jam kosong).
+- Riwayat run berstatus `DRAFT`/`CANCELLED` dapat dihapus permanen; run `COMMITTED` dilindungi.
+- Generate ditolak bila tidak seluruh slot dapat diisi; draft dengan slot kosong tidak disimpan dan tidak dapat di-commit.
 
 ### US-05 Monitoring Jurnal
 
@@ -343,13 +344,14 @@ Prioritas: **P0** wajib v1, **P1** nice-to-have, **P2** roadmap.
 
 ### FR-10 Kurikulum Kelas dan Generator Jadwal — P0 (diimplementasikan)
 
-- `class_subjects` menyimpan JP mingguan per kelas per mapel; `teaching_assignments` membagi JP ke guru.
-- Invariant: total JP guru = JP mapel; guru harus terpetakan di `teacher_subjects`.
+- `class_subjects` menyimpan JP mingguan (`weekly_periods`) dan JP per pertemuan (`session_periods`, opsional) per kelas per mapel; `teaching_assignments` membagi JP ke guru.
+- Invariant: total JP guru = JP mapel; guru harus terpetakan di `teacher_subjects`; `session_periods` bila diisi tidak melebihi `weekly_periods`.
 - Admin/Waka dapat mengunduh template `.xlsx` dan mengimpor JP mapel semua kelas sekaligus dari `/kurikulum` untuk tahun ajaran terpilih. Baris duplikat kelas+mapel dijumlahkan, mapel dicocokkan berdasarkan kode yang sudah ada (tidak membuat mapel baru), dan seluruh file ditolak bila ada baris tidak valid. Import bersifat idempotent: entri baru dibuat, JP entri lama diperbarui selama tidak lebih kecil dari total JP guru.
-- Readiness generator: hari aktif punya jam, kurikulum tersedia, mapping lengkap, kapasitas kelas/guru cukup.
-- Generator greedy + randomized restart, batas JP berurutan, menghasilkan blok `period_start..period_end`.
-- Pratinjau disimpan sebagai `schedule_runs` `DRAFT`; commit memvalidasi ulang dan mencatat audit; cancel hanya mengubah status.
-- Slot yang tidak dapat ditempatkan dilaporkan dengan alasan.
+- Readiness generator: hari aktif punya jam, kurikulum tersedia, mapping lengkap, dan total JP efektif tiap kelas **sama dengan** kapasitas minggu (jumlah slot `LESSON` di `/jadwal/jam`). Kekurangan maupun kelebihan kapasitas kelas, beban guru melebihi kapasitas, JP mapel yang belum sepenuhnya dibagi ke guru, jatah guru lebih kecil dari `session_periods`, dan tidak adanya hari dengan `session_periods` jam berurutan bersifat error sehingga generate ditolak.
+- Generator memecah kebutuhan JP menjadi blok pertemuan berdasarkan `session_periods` (fallback batas JP berurutan bila kosong), lalu menempatkan blok secara greedy dengan randomized restart dan repair/ejection terbatas. Untuk mapel dengan `session_periods` (> 1), blok diperlakukan **strict**: tiap sesi harus kontigu sebesar `session_periods` (sesi terakhir boleh lebih pendek) dan tidak boleh dipecah menjadi 1 JP; antar-sesi mapel yang sama tidak boleh langsung bersambung. Jika hasil greedy masih menyisakan slot kosong, generator menjalankan CP-SAT (Google OR-Tools via `or-tools-wasm`) dengan tiap slot kelas sebagai hard constraint dan model sesi eksak untuk mapel strict. Generate hanya berhasil bila seluruh slot `LESSON` per hari terisi; jika solver `INFEASIBLE`/`UNKNOWN`, generate ditolak dengan alasan.
+- Kapasitas mengikuti susunan jam di `/jadwal/jam`: jika suatu hari memiliki 8 slot `LESSON`, hari itu diisi penuh 8 JP, bukan angka tetap.
+- Pratinjau disimpan sebagai `schedule_runs` `DRAFT`; commit memvalidasi ulang, memastikan coverage penuh, dan mencatat audit; cancel hanya mengubah status; run `DRAFT`/`CANCELLED` dapat dihapus dengan audit, run `COMMITTED` dilindungi.
+- Opsi `timeLimitSeconds` membatasi waktu CP-SAT (default 20 detik) agar hemat kuota serverless; opsi ini hanya dipakai saat fallback diperlukan.
 
 ### FR-11 Kalender Akademik dan Hari Libur — P0 (diimplementasikan)
 

@@ -10,13 +10,12 @@ import {
   Trash2,
   TriangleAlert,
   Upload,
-  Users,
 } from "lucide-react";
 
 import { BulkClassSubjectsForm } from "@/components/domain/bulk-class-subjects-form";
 import { Alert } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
-import { Button, buttonVariants } from "@/components/ui/button";
+import { buttonVariants } from "@/components/ui/button";
 import {
   Card,
   CardContent,
@@ -28,6 +27,7 @@ import { ConfirmSubmit } from "@/components/ui/confirm-submit";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Field, Input, Select } from "@/components/ui/form";
 import { ModalForm } from "@/components/ui/modal-form";
+import { NavigationSubmitButton } from "@/components/ui/navigation-submit-button";
 import { PageHeader } from "@/components/ui/page-header";
 import { StatCard } from "@/components/ui/stat-card";
 import {
@@ -61,7 +61,6 @@ import {
   removeClassSubject,
   saveClassSubject,
   saveClassSubjectsBulk,
-  saveTeachingAssignments,
 } from "./actions";
 
 export const metadata: Metadata = { title: "Kurikulum Kelas" };
@@ -145,6 +144,8 @@ export default async function CurriculumPage({
   const returnTo = buildListHref("/kurikulum", params);
   const capacityExceeded =
     capacity !== null && totalWeekly > capacity;
+  const capacityShortfall =
+    capacity !== null && totalWeekly < capacity;
 
   return (
     <div className="space-y-6">
@@ -283,7 +284,9 @@ export default async function CurriculumPage({
                 ))}
               </Select>
             </Field>
-            <Button type="submit">Tampilkan</Button>
+            <NavigationSubmitButton pendingText="Memuat...">
+              Tampilkan
+            </NavigationSubmitButton>
           </form>
         </CardContent>
       </Card>
@@ -310,15 +313,27 @@ export default async function CurriculumPage({
           <StatCard
             label="Sisa kapasitas"
             value={`${capacity - totalWeekly} JP`}
-            hint={capacityExceeded ? "Melebihi kapasitas" : "Masih tersedia"}
+            hint={
+              capacityExceeded
+                ? "Melebihi kapasitas"
+                : capacityShortfall
+                  ? "Belum penuh — generator menolak"
+                  : "Penuh"
+            }
             icon={
-              capacityExceeded ? (
+              capacityExceeded || capacityShortfall ? (
                 <TriangleAlert className="h-5 w-5" />
               ) : (
                 <CheckCircle2 className="h-5 w-5" />
               )
             }
-            tone={capacityExceeded ? "danger" : "success"}
+            tone={
+              capacityExceeded
+                ? "danger"
+                : capacityShortfall
+                  ? "warning"
+                  : "success"
+            }
           />
         </div>
       ) : null}
@@ -327,6 +342,15 @@ export default async function CurriculumPage({
         <Alert variant="warning" title="Kebutuhan JP melebihi kapasitas">
           Total JP kelas {totalWeekly} melebihi kapasitas {capacity} JP per
           minggu. Generator tidak akan dapat menempatkan semua JP.
+        </Alert>
+      ) : null}
+
+      {capacity !== null && capacityShortfall ? (
+        <Alert variant="warning" title="Total JP belum penuh">
+          Total JP kelas {totalWeekly} kurang {capacity - totalWeekly} JP dari
+          kapasitas {capacity} JP (jumlah slot LESSON di /jadwal/jam). Generator
+          membutuhkan total JP sama dengan kapasitas agar setiap hari terisi
+          penuh.
         </Alert>
       ) : null}
 
@@ -379,6 +403,11 @@ export default async function CurriculumPage({
                   </TableCell>
                   <TableCell>
                     <Badge variant="primary">{row.weeklyPeriods} JP</Badge>
+                    <p className="mt-1 text-xs text-slate-500">
+                      {row.sessionPeriods
+                        ? `Blok ${row.sessionPeriods} JP (utuh)`
+                        : "Pertemuan otomatis"}
+                    </p>
                   </TableCell>
                   <TableCell>
                     {row.assignments.length === 0 ? (
@@ -408,32 +437,62 @@ export default async function CurriculumPage({
                   <TableCell>
                     <div className="flex flex-wrap justify-end gap-1">
                       <ModalForm
-                        action={saveTeachingAssignments}
+                        action={saveClassSubject}
                         returnTo={returnTo}
-                        triggerLabel="Atur Guru"
-                        triggerIcon={<Users className="h-3.5 w-3.5" />}
+                        triggerLabel="Ubah JP & Guru"
+                        triggerIcon={<Pencil className="h-3.5 w-3.5" />}
                         triggerVariant="ghost"
                         triggerSize="sm"
-                        title={`Pembagian Guru · ${row.subjectName}`}
-                        description={`Total JP guru harus sama dengan ${row.weeklyPeriods} JP.`}
-                        submitLabel="Simpan Pembagian"
+                        title={`Ubah JP & Guru · ${row.subjectName}`}
+                        description="Atur JP mapel dan pembagian guru sekaligus. Total JP guru harus sama dengan JP mapel."
+                        submitLabel="Simpan JP & Guru"
                         size="lg"
                       >
-                        <input
-                          type="hidden"
-                          name="classSubjectId"
-                          value={row.id}
-                        />
+                        <input type="hidden" name="id" value={row.id} />
+                        <Field
+                          label="JP per minggu"
+                          htmlFor="weeklyPeriods"
+                          name="weeklyPeriods"
+                          required
+                        >
+                          <Input
+                            id="weeklyPeriods"
+                            name="weeklyPeriods"
+                            type="number"
+                            min={1}
+                            max={40}
+                            defaultValue={row.weeklyPeriods}
+                            required
+                          />
+                        </Field>
+                        <Field
+                          label="JP per pertemuan"
+                          htmlFor="sessionPeriods"
+                          name="sessionPeriods"
+                          hint="Jika diisi, JP dijadwalkan sebagai blok utuh dan tidak dipecah. Contoh 4 = 4 JP sekali pertemuan; sisa JP menjadi sesi terakhir yang lebih pendek. Kosongkan untuk pertemuan otomatis."
+                        >
+                          <Input
+                            id="sessionPeriods"
+                            name="sessionPeriods"
+                            type="number"
+                            min={1}
+                            max={40}
+                            placeholder="Otomatis"
+                            defaultValue={row.sessionPeriods ?? ""}
+                          />
+                        </Field>
                         {teachers.length === 0 ? (
                           <Alert variant="warning">
                             Belum ada guru yang dipetakan ke mapel ini. Atur di
-                            menu Mapping Guru–Mapel.
+                            menu Mapping Guru–Mapel. JP mapel hanya dapat diubah
+                            bila belum ada pembagian guru.
                           </Alert>
                         ) : (
-                          <div className="space-y-3">
+                          <div className="mt-4 space-y-3">
                             <p className="text-sm text-slate-500">
                               Isi JP untuk guru yang mengampu. Kosongkan atau isi
-                              0 bila tidak mengampu.
+                              0 bila tidak mengampu. Total JP guru harus sama
+                              dengan JP mapel.
                             </p>
                             {teachers.map((teacher) => {
                               const existing = row.assignments.find(
@@ -459,45 +518,6 @@ export default async function CurriculumPage({
                             })}
                           </div>
                         )}
-                      </ModalForm>
-                      <ModalForm
-                        action={saveClassSubject}
-                        returnTo={returnTo}
-                        triggerLabel="Ubah JP"
-                        triggerIcon={<Pencil className="h-3.5 w-3.5" />}
-                        triggerVariant="ghost"
-                        triggerSize="sm"
-                        title={`Ubah JP · ${row.subjectName}`}
-                        description="JP tidak boleh lebih kecil dari total JP guru."
-                        submitLabel="Simpan JP"
-                      >
-                        <input type="hidden" name="id" value={row.id} />
-                        <input
-                          type="hidden"
-                          name="classId"
-                          value={row.classId}
-                        />
-                        <input
-                          type="hidden"
-                          name="subjectId"
-                          value={row.subjectId}
-                        />
-                        <Field
-                          label="JP per minggu"
-                          htmlFor="weeklyPeriods"
-                          name="weeklyPeriods"
-                          required
-                        >
-                          <Input
-                            id="weeklyPeriods"
-                            name="weeklyPeriods"
-                            type="number"
-                            min={1}
-                            max={40}
-                            defaultValue={row.weeklyPeriods}
-                            required
-                          />
-                        </Field>
                       </ModalForm>
                       <form action={removeClassSubject}>
                         <input type="hidden" name="id" value={row.id} />

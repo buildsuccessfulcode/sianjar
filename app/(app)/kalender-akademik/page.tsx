@@ -14,6 +14,7 @@ import { ConfirmSubmit } from "@/components/ui/confirm-submit";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Checkbox, Field, Input, Select, Textarea } from "@/components/ui/form";
 import { ModalForm } from "@/components/ui/modal-form";
+import { NavigationSubmitButton } from "@/components/ui/navigation-submit-button";
 import { PageHeader } from "@/components/ui/page-header";
 import {
   TABLE_SCROLL_CLASS,
@@ -229,12 +230,9 @@ export default async function AcademicCalendarPage({
                   <Input id="month" name="month" type="month" defaultValue={month} />
                 </Field>
                 <div className="flex items-end">
-                  <button
-                    type="submit"
-                    className="h-11 rounded-md bg-indigo-600 px-4 text-sm font-medium text-white hover:bg-indigo-700"
-                  >
+                  <NavigationSubmitButton pendingText="Memuat...">
                     Tampilkan
-                  </button>
+                  </NavigationSubmitButton>
                 </div>
               </form>
             </CardContent>

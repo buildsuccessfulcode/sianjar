@@ -181,7 +181,7 @@ semesters ──< schedule_runs
 - Hari aktif harus punya ≥ 1 `LESSON`.
 - Jumlah JP assignment = JP `class_subject`.
 - Guru assignment harus ada di `teacher_subjects`.
-- Kebutuhan JP per kelas ≤ kapasitas JP per minggu (Σ JP per hari aktif).
+- Total JP efektif per kelas = kapasitas JP per minggu (Σ slot `LESSON` per hari aktif di `/jadwal/jam`); kurang maupun lebih ditolak readiness.
 - Beban guru per minggu ≤ kapasitas JP per minggu (peringatan).
 - Tidak ada bentrok guru/kelas pada semester + hari + periode yang overlap.
 - Nomor jam jadwal harus ada pada hari jadwal tersebut.
@@ -204,7 +204,7 @@ kebutuhan_guru      = Σ teaching_assignments.weekly_periods per guru
 
 Validasi readiness:
 
-- `kebutuhan_kelas <= kapasitas_minggu` per kelas.
+- `kebutuhan_kelas = kapasitas_minggu` per kelas (kapasitas dari slot `LESSON` di `/jadwal/jam`).
 - `kebutuhan_guru <= kapasitas_minggu` per guru.
 - Setiap hari aktif punya `LESSON`.
 
@@ -245,7 +245,7 @@ Route baru, permission `manage:jadwal`.
    - kapasitas kelas/guru.
 3. Opsi: batas JP berurutan (default 2).
 4. **Buat Pratinjau** → membuat `schedule_runs` `DRAFT`.
-5. Tampilkan statistik, kalender draft, dan daftar slot gagal beserta alasan.
+5. Tampilkan statistik, kartu draft per kelas (dikelompokkan per hari), dan daftar slot gagal beserta alasan.
 6. **Commit ke Jadwal** atau **Batalkan**.
 7. Riwayat run per semester.
 

@@ -285,23 +285,25 @@ Kalender Mingguan · Ganjil 2026/2027
 
 - Filter tahun ajaran dan kelas.
 - Kartu ringkasan: total JP kelas, kapasitas minggu, sisa kapasitas.
-- Tabel mapel: nama mapel, JP/minggu, daftar guru + JP, status cocok/tidak.
-- Modal **Tambah Mapel** bersifat massal: cari mapel, centang beberapa mapel sekaligus, atur JP per baris atau lewat isian JP cepat, lalu simpan. Mapel yang sudah ada di kelas dilewati otomatis.
-- Modal **Atur Guru** menampilkan guru yang terpetakan ke mapel dengan input JP; total harus sama dengan JP mapel.
-- Modal **Import Excel** mengunggah template `.xlsx` berisi kolom Kelas, Kode Mapel, Nama Mapel, dan JP per Minggu untuk semua kelas pada tahun ajaran terpilih; tersedia tautan unduh template. Baris kelas+mapel yang sama dijumlahkan, mapel baru tidak dibuat otomatis, dan import dibatalkan seluruhnya bila ada baris tidak valid.
-- Modal **Ubah JP**, aksi **Hapus**.
-- Peringatan bila total JP kelas melebihi kapasitas semester.
+- Tabel mapel: nama mapel, JP/minggu + JP/pertemuan, daftar guru + JP, status cocok/tidak. Bila JP per pertemuan diisi, badge menampilkan **“Blok S JP (utuh)”** yang menandakan JP tidak boleh dipecah.
+- Modal **Tambah Mapel** bersifat massal: cari mapel, centang beberapa mapel sekaligus, atur JP per baris dan opsional JP per pertemuan (isian cepat berlaku untuk semua mapel terpilih), lalu simpan. Mapel yang sudah ada di kelas dilewati otomatis.
+- Modal **Ubah JP & Guru** menampilkan input JP mapel, JP per pertemuan (opsional), sekaligus guru yang terpetakan dengan input JP masing-masing; total JP guru harus sama dengan JP mapel sehingga JP dapat diturunkan asalkan pembagian guru ikut disesuaikan dalam satu simpan. Bila JP per pertemuan diisi (> 1), JP dijadwalkan sebagai blok utuh yang tidak dipecah; tiap jatah guru harus minimal sebesar JP per pertemuan. Bila belum ada guru terpetakan dan belum ada pembagian guru, JP mapel dapat diubah tanpa pembagian guru.
+- Modal **Import Excel** mengunggah template `.xlsx` berisi kolom Kelas, Kode Mapel, Nama Mapel, JP per Minggu, dan JP per Pertemuan (opsional) untuk semua kelas pada tahun ajaran terpilih; tersedia tautan unduh template. Baris kelas+mapel yang sama dijumlahkan, mapel baru tidak dibuat otomatis, dan import dibatalkan seluruhnya bila ada baris tidak valid.
+- Aksi **Hapus** menghapus mapel dari kelas terpilih beserta pembagian gurunya.
+- Peringatan bila total JP kelas tidak sama dengan kapasitas semester (kurang atau melebihi) yang diturunkan dari slot `LESSON` di `/jadwal/jam`.
 
 ### 4.4c Generate Jadwal (Admin/Waka)
 
 - Pilih semester.
-- Kartu readiness: hari aktif & JP per hari, kapasitas, jumlah mapel kelas dan pembagian guru, daftar peringatan/error.
+- Kartu readiness: hari aktif & JP per hari (dari `/jadwal/jam`), kapasitas, jumlah mapel kelas dan pembagian guru, daftar peringatan/error.
+- Tabel **Total JP Kelas vs Kapasitas /jadwal/jam**: per kelas menampilkan JP terbagi, kapasitas, dan status **Penuh / Kurang X JP / Kelebihan X JP**.
 - Bila kapasitas minggu 0 JP (jam belum diatur), readiness menampilkan error dengan tautan **Atur / salin jam pelajaran** ke `/jadwal/jam`.
-- Form opsi: batas JP berurutan (default 2) dan jumlah percobaan (default 24).
-- Tombol **Buat Pratinjau** menghasilkan draft.
-- Pratinjau menampilkan statistik, daftar slot gagal beserta alasan, dan tabel blok jadwal.
-- Tombol **Commit ke Jadwal** dan **Batalkan** untuk draft.
-- Riwayat run per semester dengan status dan tautan lihat.
+- Bila total JP kelas kurang dari kapasitas, readiness menampilkan error dengan tautan **Atur JP di Kurikulum Kelas** ke `/kurikulum`; generate ditolak sampai total JP sama dengan kapasitas.
+- Form opsi: batas JP berurutan (default 2, dipakai sebagai fallback untuk mapel tanpa JP per pertemuan), jumlah percobaan heuristik (default 24), dan batas waktu solver CP-SAT (default 20 detik, hanya dipakai bila hasil cepat masih menyisakan slot kosong).
+- Tombol **Buat Pratinjau** menghasilkan draft; nonaktif selama readiness masih memiliki error (mis. total JP kelas belum sama dengan kapasitas atau beban guru kurang). Bila heuristik dan CP-SAT tidak dapat mengisi seluruh slot, generate ditolak dan tidak menyimpan draft.
+- Pratinjau menampilkan statistik, status solver (`HEURISTIC`/`OPTIMAL`/`FEASIBLE`), dan kartu blok jadwal per kelas lalu per hari (semua kelas terbuka). Tiap hari menampilkan `X/Y JP` sesuai jumlah slot `LESSON` hari itu; draft lama yang belum penuh tetap menampilkan daftar **Jam kosong**.
+- Tombol **Commit ke Jadwal** hanya tampil untuk draft dengan coverage penuh; draft yang masih memiliki slot kosong menampilkan peringatan dan tombol commit dinonaktifkan. Tombol **Batalkan** selalu tersedia.
+- Riwayat run per semester dengan status dan tautan lihat; run `DRAFT`/`CANCELLED` dapat dihapus, run `COMMITTED` tidak menampilkan aksi hapus.
 
 ### 4.4d Kalender Akademik (Admin/Waka)
 
@@ -369,7 +371,7 @@ Pola halaman konsisten:
 
 Filter, sorting, dan pagination disimpan di query string agar dapat di-bookmark dan tidak hilang saat refresh. Pencarian dan filter dijalankan di server; halaman tidak menarik seluruh isi tabel.
 
-Tabel yang tidak memakai pagination tetapi barisnya berpotensi panjang (misalnya daftar kehadiran jurnal, rekap nilai per kelas, input nilai per asesmen, daftar kelas-mapel, kurikulum, kalender akademik, pratinjau promosi, dan pratinjau generate jadwal) memakai tinggi maksimum `65vh` dengan scroll vertikal internal dan header sticky agar judul kolom tetap terlihat. Tabel master yang sudah dipaginasi tidak memakai max-height untuk menghindari nested scroll dan menjaga baris terpilih pada aksi massal tetap terlihat.
+Tabel yang tidak memakai pagination tetapi barisnya berpotensi panjang (misalnya daftar kehadiran jurnal, rekap nilai per kelas, input nilai per asesmen, daftar kelas-mapel, kurikulum, kalender akademik, dan pratinjau promosi) memakai tinggi maksimum `65vh` dengan scroll vertikal internal dan header sticky agar judul kolom tetap terlihat. Tabel master yang sudah dipaginasi tidak memakai max-height untuk menghindari nested scroll dan menjaga baris terpilih pada aksi massal tetap terlihat.
 
 **Nonaktifkan** hanya mengubah `is_active` dan tidak menyembunyikan baris dari filter status; baris nonaktif menampilkan aksi **Aktifkan**. **Hapus** adalah hard delete dan hanya berhasil bila data belum punya relasi; jika masih dipakai, tampil pesan yang menyarankan Nonaktifkan. Jurnal, absensi, dan nilai final tidak memiliki aksi Hapus permanen.
 
@@ -499,15 +501,16 @@ Siswa yang sudah terdaftar pada tahun ajaran ini dilewati.
 | `EmptyState` | `components/ui/empty-state.tsx` | Data kosong + CTA |
 | `Alert` | `components/ui/alert.tsx` | Info, warning, error |
 | `SubmitButton` | `components/ui/submit-button.tsx` | Pending state dengan `useFormStatus` |
-| `ToastProvider` / `FlashToast` | `components/ui/toast.tsx`, `flash-toast.tsx` | Notifikasi global sukses/gagal dari flash URL |
-| `Modal` | `components/ui/modal.tsx` | Dialog native `<dialog>` dengan backdrop, Escape, dan fokus |
+| `NavigationSubmitButton` | `components/ui/navigation-submit-button.tsx` | Pending state untuk form navigasi `method="get"` |
+| `ToastProvider` / `FlashToast` | `components/ui/toast.tsx`, `flash-toast.tsx` | Notifikasi global sukses/gagal dari flash URL, tampil di pojok kanan atas (di bawah header) |
+| `Modal` | `components/ui/modal.tsx` | Overlay portal `z-50` dengan backdrop, Escape, focus trap, dan restore focus; selalu di bawah toast |
 | `ModalForm` | `components/ui/modal-form.tsx` | Bungkus `ActionForm` untuk tambah/edit dalam modal |
 | `HelpPopover` | `components/ui/help-popover.tsx` | Popover bantuan "Cara kerja halaman ini" di top bar |
 | `ConfirmSubmit` | `components/ui/confirm-submit.tsx` | Tombol aksi berisiko + modal konfirmasi |
 | `ScheduleCard` | `components/domain/schedule-card.tsx` | Kartu jadwal guru |
 | `TeachingCalendar` | `components/domain/teaching-calendar.tsx` | Kalender baris per hari; tiap hari memakai jam sendiri |
 | `CurriculumTable` | halaman kurikulum | JP mapel kelas + pembagian guru |
-| `GeneratePreview` | halaman generate | Readiness, draft, slot gagal, commit/cancel |
+| `GeneratePreview` | halaman generate | Readiness, kartu draft per kelas, slot gagal, commit/cancel |
 | `AcademicCalendarTable` | halaman kalender akademik | Event libur/ujian/kegiatan |
 | `AttendanceForm` | `components/domain/attendance-form.tsx` | Form jurnal + absensi client-side |
 | `BulkEnrollmentForm` | `components/domain/bulk-enrollment-form.tsx` | Checklist siswa + pencarian untuk enrollment massal |
@@ -542,6 +545,8 @@ Presentational component tidak boleh melakukan query DB. Data fetching ada di Se
 
 ### Loading
 - Tombol submit memakai spinner inline dan disabled selama pending.
+- Aksi logout dan simpan konfigurasi memakai `SubmitButton` agar menampilkan spinner.
+- Tombol filter/navigasi `method="get"` memakai `NavigationSubmitButton` agar menampilkan spinner hingga halaman baru dimuat.
 - Tabel/list memakai `loading.tsx` atau skeleton sederhana.
 - Aksi promosi menampilkan “Memproses N siswa…”.
 
@@ -549,6 +554,7 @@ Presentational component tidak boleh melakukan query DB. Data fetching ada di Se
 - Validasi form: pesan inline di bawah field, `aria-describedby`.
 - Error transaksi dan konflik: toast global merah; detail teknis tidak ditampilkan.
 - Sukses simpan/hapus/aktivasi: toast global hijau, termasuk dari redirect Server Action.
+- Toast selalu tampil di pojok kanan atas (desktop, di bawah header) dan tetap di atas modal popup.
 - Konflik jurnal ganda: arahkan ke jurnal yang sudah ada.
 - Akses ditolak: halaman 403 sederhana / redirect ke dashboard.
 

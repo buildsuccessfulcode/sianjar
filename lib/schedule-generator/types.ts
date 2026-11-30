@@ -7,6 +7,7 @@ export type GeneratorAssignment = {
   teacherId: string;
   teacherName: string;
   weeklyPeriods: number;
+  sessionPeriods: number | null;
   existingPeriods: number;
 };
 
@@ -29,6 +30,21 @@ export type GeneratorInput = {
   maxConsecutive: number;
   restarts?: number;
   seed?: number;
+  timeLimitSeconds?: number;
+};
+
+export type GeneratorSolverStatus =
+  | "HEURISTIC"
+  | "OPTIMAL"
+  | "FEASIBLE"
+  | "INFEASIBLE"
+  | "UNKNOWN"
+  | "ERROR";
+
+export type GeneratorSolverInfo = {
+  status: GeneratorSolverStatus;
+  wallTimeSeconds?: number;
+  message?: string;
 };
 
 export type GeneratorBlock = {
@@ -64,4 +80,5 @@ export type GeneratorResult = {
   schedules: GeneratorBlock[];
   unscheduled: GeneratorUnscheduled[];
   stats: GeneratorStats;
+  solver?: GeneratorSolverInfo;
 };

@@ -30,6 +30,7 @@ import type {
   GeneratorAssignment,
   GeneratorBusy,
   GeneratorDay,
+  GeneratorSolverInfo,
   GeneratorStats,
   GeneratorUnscheduled,
 } from "@/lib/schedule-generator/types";
@@ -38,7 +39,7 @@ import { classLabel } from "@/lib/utils";
 
 export type ReadinessWarning = {
   level: "error" | "warning";
-  code?: "NO_CAPACITY" | "DAY_NO_LESSON";
+  code?: "NO_CAPACITY" | "DAY_NO_LESSON" | "CLASS_NOT_FULL";
   message: string;
 };
 
@@ -63,6 +64,8 @@ export type GenerationReadiness = {
     label: string;
     required: number;
     capacity: number;
+    scheduled: number;
+    locked: boolean;
     ok: boolean;
   }[];
   teacherDemand: {
@@ -91,10 +94,17 @@ export type ScheduleRunRow = {
 };
 
 export type ScheduleRunPayload = {
-  options: { maxConsecutive: number; restarts: number };
+  options: {
+    maxConsecutive: number;
+    restarts: number;
+    timeLimitSeconds?: number;
+    days?: { dayOfWeek: number; periods: number[] }[];
+  };
   rows: ScheduleRunRow[];
+  skippedClasses?: { classId: string; label: string; reason: string }[];
   unscheduled: GeneratorUnscheduled[];
   stats: GeneratorStats;
+  solver?: GeneratorSolverInfo;
   generatedAt: string;
 };
 
@@ -121,6 +131,7 @@ type GenerationData = {
     classLabel: string;
     subjectName: string;
     weeklyPeriods: number;
+    sessionPeriods: number | null;
   }[];
   assignmentRows: {
     id: string;
@@ -132,6 +143,7 @@ type GenerationData = {
     classLabel: string;
     subjectName: string;
     weeklyPeriods: number;
+    sessionPeriods: number | null;
   }[];
   existingSchedules: {
     classId: string;
@@ -216,6 +228,7 @@ async function loadGenerationData(semesterId: string): Promise<GenerationData> {
           departmentCode: departments.code,
           subjectName: subjects.name,
           weeklyPeriods: classSubjects.weeklyPeriods,
+          sessionPeriods: classSubjects.sessionPeriods,
         })
         .from(classSubjects)
         .innerJoin(classes, eq(classSubjects.classId, classes.id))
@@ -255,6 +268,7 @@ async function loadGenerationData(semesterId: string): Promise<GenerationData> {
     classLabel: classLabel(row),
     subjectName: row.subjectName,
     weeklyPeriods: row.weeklyPeriods,
+    sessionPeriods: row.sessionPeriods,
   }));
   const classSubjectById = new Map(
     normalizedClassSubjects.map((row) => [row.id, row]),
@@ -295,6 +309,7 @@ async function loadGenerationData(semesterId: string): Promise<GenerationData> {
         classLabel: subject.classLabel,
         subjectName: subject.subjectName,
         weeklyPeriods: row.weeklyPeriods,
+        sessionPeriods: subject.sessionPeriods,
       };
     })
     .filter((row): row is NonNullable<typeof row> => row !== null);
@@ -354,13 +369,26 @@ async function loadGenerationData(semesterId: string): Promise<GenerationData> {
   };
 }
 
+function longestConsecutiveRun(periods: number[]) {
+  const sorted = [...new Set(periods)].sort((a, b) => a - b);
+  let best = 0;
+  let current = 0;
+  let previous: number | null = null;
+  for (const period of sorted) {
+    current = previous !== null && period === previous + 1 ? current + 1 : 1;
+    if (current > best) best = current;
+    previous = period;
+  }
+  return best;
+}
+
 function buildReadiness(data: GenerationData): GenerationReadiness {
   const capacity = data.activeDays.reduce(
     (total, day) => total + day.lessonPeriods.length,
     0,
   );
   const classRequired = new Map<string, number>();
-  for (const row of data.classSubjectRows) {
+  for (const row of data.assignmentRows) {
     classRequired.set(
       row.classId,
       (classRequired.get(row.classId) ?? 0) + row.weeklyPeriods,
@@ -376,6 +404,16 @@ function buildReadiness(data: GenerationData): GenerationReadiness {
         required: row.weeklyPeriods,
       });
   }
+
+  const scheduledByClass = new Map<string, number>();
+  for (const row of data.existingSchedules) {
+    scheduledByClass.set(
+      row.classId,
+      (scheduledByClass.get(row.classId) ?? 0) +
+        (row.periodEnd - row.periodStart + 1),
+    );
+  }
+  const lockedClassIds = new Set(data.existingSchedules.map((row) => row.classId));
 
   const warnings: ReadinessWarning[] = [];
   if (data.classSubjectRows.length === 0) {
@@ -423,16 +461,46 @@ function buildReadiness(data: GenerationData): GenerationReadiness {
     }
   }
 
+  const lockedLabels = data.classes
+    .filter((row) => lockedClassIds.has(row.id))
+    .map((row) => row.label);
+  if (lockedLabels.length > 0) {
+    warnings.push({
+      level: "warning",
+      message: `Kelas ${lockedLabels.slice(0, 6).join(", ")}${
+        lockedLabels.length > 6 ? ` dan ${lockedLabels.length - 6} lainnya` : ""
+      } sudah memiliki jadwal aktif. Generate akan melewati kelas ini; edit jadwal tersebut di menu Jadwal.`,
+    });
+  }
+
   const classDemand = data.classes.map((row) => {
     const required = classRequired.get(row.id) ?? 0;
-    const ok = required <= capacity;
-    if (!ok && hasCapacity) {
-      warnings.push({
-        level: "warning",
-        message: `Kebutuhan JP ${row.label} (${required}) melebihi kapasitas minggu (${capacity}).`,
-      });
+    const scheduled = scheduledByClass.get(row.id) ?? 0;
+    const locked = lockedClassIds.has(row.id);
+    const ok = locked ? scheduled === capacity : required === capacity;
+    if (!locked && hasCapacity && !ok) {
+      if (required > capacity) {
+        warnings.push({
+          level: "error",
+          message: `Kebutuhan JP ${row.label} (${required}) melebihi kapasitas minggu (${capacity}) sesuai /jadwal/jam.`,
+        });
+      } else if (data.assignmentRows.length > 0) {
+        warnings.push({
+          level: "error",
+          code: "CLASS_NOT_FULL",
+          message: `Kelas ${row.label}: total JP ${required} dari kapasitas ${capacity} JP sesuai /jadwal/jam. Kurang ${capacity - required} JP; lengkapi pembagian JP di Kurikulum Kelas agar setiap hari terisi penuh.`,
+        });
+      }
     }
-    return { classId: row.id, label: row.label, required, capacity, ok };
+    return {
+      classId: row.id,
+      label: row.label,
+      required,
+      capacity,
+      scheduled,
+      locked,
+      ok,
+    };
   });
 
   const teacherDemand = [...teacherRequired.entries()].map(
@@ -440,7 +508,7 @@ function buildReadiness(data: GenerationData): GenerationReadiness {
       const ok = value.required <= capacity;
       if (!ok && hasCapacity) {
         warnings.push({
-          level: "warning",
+          level: "error",
           message: `Beban guru ${value.name} (${value.required} JP) melebihi kapasitas minggu (${capacity}).`,
         });
       }
@@ -455,10 +523,11 @@ function buildReadiness(data: GenerationData): GenerationReadiness {
   );
 
   for (const row of data.assignmentRows) {
+    if (lockedClassIds.has(row.classId)) continue;
     if (!data.mappedTeacherSubjects.has(`${row.teacherId}:${row.subjectId}`)) {
       warnings.push({
-        level: "warning",
-        message: `Guru ${row.teacherName} belum dipetakan ke mapel ${row.subjectName}.`,
+        level: "error",
+        message: `Guru ${row.teacherName} belum dipetakan ke mapel ${row.subjectName}. Lengkapi Mapping Guru–Mapel.`,
       });
     }
   }
@@ -472,12 +541,52 @@ function buildReadiness(data: GenerationData): GenerationReadiness {
     );
   }
   for (const row of data.classSubjectRows) {
+    if (lockedClassIds.has(row.classId)) continue;
     const assigned = assignmentTotalByClassSubject.get(row.id) ?? 0;
     if (assigned !== row.weeklyPeriods) {
       warnings.push({
-        level: "warning",
-        message: `${row.classLabel} · ${row.subjectName}: total JP guru (${assigned}) belum sama dengan JP mapel (${row.weeklyPeriods}).`,
+        level: "error",
+        message: `${row.classLabel} · ${row.subjectName}: total JP guru (${assigned}) belum sama dengan JP mapel (${row.weeklyPeriods}). Lengkapi pembagian JP di Kurikulum Kelas.`,
       });
+    }
+  }
+
+  const maxConsecutive = data.activeDays.reduce(
+    (max, day) => Math.max(max, longestConsecutiveRun(day.lessonPeriods)),
+    0,
+  );
+  const assignmentsByClassSubject = new Map<
+    string,
+    GenerationData["assignmentRows"]
+  >();
+  for (const row of data.assignmentRows) {
+    const list = assignmentsByClassSubject.get(row.classSubjectId) ?? [];
+    list.push(row);
+    assignmentsByClassSubject.set(row.classSubjectId, list);
+  }
+  for (const row of data.classSubjectRows) {
+    if (lockedClassIds.has(row.classId)) continue;
+    const session = row.sessionPeriods;
+    if (!session || session <= 1) continue;
+    if (maxConsecutive < session) {
+      warnings.push({
+        level: "error",
+        message: `${row.classLabel} · ${row.subjectName}: JP per pertemuan ${session} JP, tetapi tidak ada hari dengan ${session} jam pelajaran berurutan. Atur susunan jam atau turunkan JP per pertemuan.`,
+      });
+      continue;
+    }
+    for (const assignment of assignmentsByClassSubject.get(row.id) ?? []) {
+      if (assignment.weeklyPeriods < session) {
+        warnings.push({
+          level: "error",
+          message: `${row.classLabel} · ${row.subjectName}: Guru ${assignment.teacherName} hanya mendapat ${assignment.weeklyPeriods} JP, lebih kecil dari JP per pertemuan ${session}. Gunakan satu guru atau jatah kelipatan ${session} JP.`,
+        });
+      } else if (assignment.weeklyPeriods % session !== 0) {
+        warnings.push({
+          level: "warning",
+          message: `${row.classLabel} · ${row.subjectName}: jatah Guru ${assignment.teacherName} (${assignment.weeklyPeriods} JP) akan menghasilkan sesi terakhir lebih pendek dari ${session} JP.`,
+        });
+      }
     }
   }
 
@@ -529,10 +638,71 @@ export async function createScheduleRun(
     );
   }
 
+  const lockedClassIds = new Set(
+    data.existingSchedules.map((row) => row.classId),
+  );
+  const unlockedAssignmentRows = data.assignmentRows.filter(
+    (row) => !lockedClassIds.has(row.classId),
+  );
+  if (unlockedAssignmentRows.length === 0) {
+    throw new ValidationError(
+      "Semua kelas sudah memiliki jadwal aktif. Edit jadwal di menu Jadwal, atau hapus jadwal kelas terkait untuk generate ulang.",
+    );
+  }
+
+  const overCapacityClasses = readiness.classDemand.filter(
+    (row) => !row.locked && row.required > row.capacity,
+  );
+  const notFullClasses = readiness.classDemand.filter(
+    (row) =>
+      !row.locked && row.required < row.capacity && data.assignmentRows.length > 0,
+  );
+  const overCapacityTeachers = readiness.teacherDemand.filter(
+    (row) => row.required > row.capacity,
+  );
+  if (overCapacityClasses.length > 0 || overCapacityTeachers.length > 0) {
+    const parts: string[] = [];
+    if (overCapacityClasses.length > 0) {
+      parts.push(
+        `kelas ${overCapacityClasses
+          .slice(0, 3)
+          .map((row) => `${row.label} (${row.required} JP)`)
+          .join(", ")}`,
+      );
+    }
+    if (overCapacityTeachers.length > 0) {
+      parts.push(
+        `guru ${overCapacityTeachers
+          .slice(0, 3)
+          .map((row) => `${row.name} (${row.required} JP)`)
+          .join(", ")}`,
+      );
+    }
+    throw new ValidationError(
+      `Kapasitas minggu ${readiness.totalCapacity} JP belum cukup: ${parts.join("; ")}. Tambah jam pelajaran di menu Jam Pelajaran atau kurangi JP.`,
+    );
+  }
+  if (notFullClasses.length > 0) {
+    throw new ValidationError(
+      `Total JP kelas belum sama dengan kapasitas /jadwal/jam (${readiness.totalCapacity} JP): ${notFullClasses
+        .slice(0, 3)
+        .map((row) => `${row.label} ${row.required}/${row.capacity} JP`)
+        .join(", ")}. Lengkapi JP di Kurikulum Kelas agar setiap hari terisi penuh.`,
+    );
+  }
+  if (!readiness.ready) {
+    const firstError = readiness.warnings.find(
+      (warning) => warning.level === "error",
+    );
+    throw new ValidationError(
+      firstError?.message ?? "Konfigurasi jadwal belum siap untuk digenerate.",
+    );
+  }
+
   const existingCounts = countExistingByAssignment(data);
   const validAssignments: GeneratorAssignment[] = [];
   const invalidAssignments: GeneratorAssignment[] = [];
-  for (const row of data.assignmentRows) {
+  for (const row of unlockedAssignmentRows) {
     const assignment: GeneratorAssignment = {
       id: row.id,
       classId: row.classId,
@@ -542,6 +712,7 @@ export async function createScheduleRun(
       teacherId: row.teacherId,
       teacherName: row.teacherName,
       weeklyPeriods: row.weeklyPeriods,
+      sessionPeriods: row.sessionPeriods,
       existingPeriods:
         existingCounts.get(
           `${row.classId}:${row.subjectId}:${row.teacherId}`,
@@ -570,12 +741,13 @@ export async function createScheduleRun(
     }
   }
 
-  const result = generateSchedule({
+  const result = await generateSchedule({
     assignments: validAssignments,
     days,
     busy,
     maxConsecutive: input.maxConsecutive,
     restarts: input.restarts,
+    timeLimitSeconds: input.timeLimitSeconds,
   });
 
   for (const assignment of invalidAssignments) {
@@ -596,6 +768,27 @@ export async function createScheduleRun(
     });
     result.stats.requiredPeriods += demand;
     result.stats.unscheduledPeriods += demand;
+  }
+
+  if (result.stats.unscheduledPeriods > 0) {
+    const samples = result.unscheduled
+      .slice(0, 3)
+      .map(
+        (item) =>
+          `${item.classLabel} · ${item.subjectName} (${item.teacherName})`,
+      )
+      .join(", ");
+    const solverNote =
+      result.solver && result.solver.status !== "HEURISTIC"
+        ? ` Solver: ${result.solver.status}${
+            typeof result.solver.wallTimeSeconds === "number"
+              ? ` (${result.solver.wallTimeSeconds.toFixed(1)}s)`
+              : ""
+          }.`
+        : "";
+    throw new ValidationError(
+      `Generate dibatalkan karena masih ada ${result.stats.unscheduledPeriods} JP yang tidak dapat ditempatkan: ${samples}. Periksa bentrok guru, JP per pertemuan, atau beban guru.${solverNote}`,
+    );
   }
 
   const classById = new Map(data.classes.map((row) => [row.id, row.label]));
@@ -622,10 +815,20 @@ export async function createScheduleRun(
     options: {
       maxConsecutive: input.maxConsecutive,
       restarts: input.restarts,
+      timeLimitSeconds: input.timeLimitSeconds,
+      days,
     },
     rows,
+    skippedClasses: readiness.classDemand
+      .filter((row) => row.locked)
+      .map((row) => ({
+        classId: row.classId,
+        label: row.label,
+        reason: "Sudah memiliki jadwal aktif.",
+      })),
     unscheduled: result.unscheduled,
     stats: result.stats,
+    solver: result.solver,
     generatedAt: new Date().toISOString(),
   };
   const summary: ScheduleRunSummary = result.stats;
@@ -890,6 +1093,65 @@ export async function commitScheduleRun(runId: string, actorId: string) {
       );
     }
 
+    const draftClassLabels = new Map<string, string>();
+    for (const row of payload.rows) {
+      draftClassLabels.set(row.classId, row.classLabel);
+    }
+    for (const item of payload.unscheduled ?? []) {
+      draftClassLabels.set(item.classId, item.classLabel);
+    }
+
+    const covered = new Map<string, Set<number>>();
+    const markCovered = (
+      classId: string,
+      dayOfWeek: number,
+      start: number,
+      end: number,
+    ) => {
+      const key = `${classId}:${dayOfWeek}`;
+      const set = covered.get(key) ?? new Set<number>();
+      for (let period = start; period <= end; period += 1) set.add(period);
+      covered.set(key, set);
+    };
+    for (const row of existingRows) {
+      markCovered(
+        row.classId,
+        row.dayOfWeek,
+        row.periodStart,
+        row.periodEnd,
+      );
+    }
+    for (const row of toInsert) {
+      markCovered(row.classId, row.dayOfWeek, row.periodStart, row.periodEnd);
+    }
+
+    const missing: string[] = [];
+    for (const [classId, label] of draftClassLabels) {
+      for (const dayOfWeek of activeDays) {
+        const periods = periodsByDay.get(dayOfWeek);
+        if (!periods || periods.size === 0) continue;
+        const coveredPeriods =
+          covered.get(`${classId}:${dayOfWeek}`) ?? new Set<number>();
+        const gaps = [...periods]
+          .filter((period) => !coveredPeriods.has(period))
+          .sort((a, b) => a - b);
+        if (gaps.length > 0) {
+          missing.push(
+            `${label} (${DAY_NAMES[dayOfWeek - 1]} jam ${gaps.join(", ")})`,
+          );
+        }
+      }
+    }
+    if (missing.length > 0) {
+      throw new ConflictError(
+        `Commit dibatalkan: jadwal masih memiliki jam kosong pada ${missing
+          .slice(0, 3)
+          .join("; ")}${
+          missing.length > 3 ? ` dan ${missing.length - 3} lainnya` : ""
+        }. Perbaiki data lalu generate ulang.`,
+      );
+    }
+
     if (toInsert.length > 0) {
       await tx.insert(schedules).values(toInsert);
     }
@@ -953,6 +1215,32 @@ export async function cancelScheduleRun(runId: string, actorId: string) {
       entityType: "schedule_run",
       entityId: runId,
       payload: { semesterId: run.semesterId },
+    });
+  });
+}
+
+export async function deleteScheduleRun(runId: string, actorId: string) {
+  const db = getDbPool();
+  await db.transaction(async (tx) => {
+    const [run] = await tx
+      .select()
+      .from(scheduleRuns)
+      .where(eq(scheduleRuns.id, runId))
+      .for("update")
+      .limit(1);
+    if (!run) throw new NotFoundError("Riwayat generator tidak ditemukan.");
+    if (run.status === "COMMITTED") {
+      throw new ConflictError(
+        "Riwayat generator yang sudah di-commit tidak dapat dihapus.",
+      );
+    }
+    await tx.delete(scheduleRuns).where(eq(scheduleRuns.id, runId));
+    await writeAudit(tx, {
+      actorId,
+      action: "schedule.run.delete",
+      entityType: "schedule_run",
+      entityId: runId,
+      payload: { semesterId: run.semesterId, status: run.status },
     });
   });
 }

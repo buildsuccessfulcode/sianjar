@@ -35,7 +35,7 @@ import {
   SEMESTER,
   SUBJECTS,
   TEACHERS,
-  TIME_SLOTS,
+  timeSlotsForDay,
 } from "@/db/seed-data/jadwal-2026-2027";
 import { getDbPool } from "@/lib/db";
 
@@ -330,7 +330,7 @@ async function main() {
 
     await tx.insert(timeSlots).values(
       (ACTIVE_DAYS as readonly number[]).flatMap((dayOfWeek) =>
-        TIME_SLOTS.map((slot) => ({
+        timeSlotsForDay(dayOfWeek).map((slot) => ({
           semesterId: semester.id,
           dayOfWeek,
           label: slot.label,
