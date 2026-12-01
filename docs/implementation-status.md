@@ -33,6 +33,7 @@ Dokumen ini mencatat apa yang sudah diimplementasikan, apa yang belum, dan batas
 | Rekap nilai per kelas (export rapor) | ✅ P1 | Matriks nilai akhir semua mapel per kelas dari snapshot finalisasi, sheet Status Finalisasi + Detail Komponen, akses Admin/Waka (semua kelas) dan wali kelas (kelasnya), unduh `.xlsx` |
 | Copy jadwal & jam | ✅ P1 | Pilih semester sumber, salin jam per hari jika tujuan kosong, mapping kelas naik tingkat, lewati bentrok, audit; shortcut salin jam dari semester lain di `/jadwal/jam` saat semester tujuan belum punya jam |
 | Kalender jadwal responsif | ✅ | Grid baris per hari; setiap hari memakai susunan jamnya sendiri; tab hari mobile; pemilih kelas/guru |
+| Export jadwal Excel matriks | ✅ P1 | Builder `.xlsx` satu sheet: kolom hari/jam/waktu + pasangan Mapel–Guru per kelas, baris istirahat/sholat ter-merge, label hari vertikal; kolom `CEK GURU` berisi rumus per baris yang menandai `DUPLIKAT` bila ada guru sama di satu baris, plus conditional formatting merah pada sel guru duplikat. Akses Admin/Waka (`manage:jadwal`) |
 | Jurnal + absensi atomik | ✅ | Satu transaksi, exception-based attendance |
 | Dashboard guru | ✅ | Jadwal hari ini + status jurnal |
 | Monitoring Waka/Admin | ✅ | Coverage, daftar belum diisi, filter |
@@ -96,6 +97,8 @@ Dokumen ini mencatat apa yang sudah diimplementasikan, apa yang belum, dan batas
 - `lib/excel/attendance-recap.ts` — builder workbook laporan analitik rekap absensi (ringkasan, per kelas, per mapel, kelas–mapel, detail siswa, siswa–mapel, metodologi).
 - `lib/excel/final-grades.ts` — builder workbook daftar nilai akhir rapor dari snapshot `final_grades`.
 - `lib/excel/final-grades-matrix.ts` — builder workbook rekap nilai per kelas (Rekap Nilai, Status Finalisasi, Detail Komponen).
+- `lib/excel/schedule-timetable.ts` — builder workbook jadwal pelajaran matriks per kelas dengan rumus validasi guru duplikat per baris.
+- `app/(app)/jadwal/export/route.ts` — unduh jadwal pelajaran `.xlsx` per semester (Admin/Waka).
 - `app/(app)/admin/siswa/template/route.ts` — unduh template import siswa.
 - `app/(app)/kurikulum/template/route.ts` — unduh template import kurikulum.
 - `app/(app)/rekap/absensi/export/route.ts` — unduh laporan rekap absensi `.xlsx`.
@@ -153,6 +156,7 @@ Dokumen ini mencatat apa yang sudah diimplementasikan, apa yang belum, dan batas
 | `/jadwal` | semua (guru: jadwal sendiri; Admin/Waka: kelola semua) |
 | `/jadwal/jam` | Admin, Waka (`manage:jadwal`) |
 | `/jadwal/generate` | Admin, Waka (`manage:jadwal`) |
+| `/jadwal/export` | route handler Excel jadwal pelajaran (`.xlsx`, `manage:jadwal`) |
 | `/kurikulum` | Admin, Waka (`manage:kurikulum`) |
 | `/kurikulum/template` | Admin, Waka (`manage:kurikulum`) |
 | `/kalender-akademik` | Admin, Waka (`manage:kalender_akademik`) |

@@ -5,6 +5,7 @@ import {
   CalendarClock,
   CalendarDays,
   Copy,
+  Download,
   Pencil,
   Plus,
   Settings2,
@@ -442,6 +443,15 @@ export default async function SchedulePage({
                 <Sparkles className="h-4 w-4" />
                 Generate Jadwal
               </Link>
+              {selectedSemester ? (
+                <a
+                  href={`/jadwal/export?semesterId=${selectedSemester.id}`}
+                  className={buttonVariants({ variant: "secondary" })}
+                >
+                  <Download className="h-4 w-4" />
+                  Unduh Excel
+                </a>
+              ) : null}
             </>
           ) : (
             <Badge variant="primary" className="h-9 px-3">
