@@ -44,20 +44,34 @@ export async function saveClassSubject(
   try {
     const user = await assertPermission("manage:kurikulum");
     if (id) {
-      const assignments: { teacherId: string; weeklyPeriods: number }[] = [];
+      const sessionByTeacher = new Map<string, FormDataEntryValue>();
       for (const [key, value] of formData.entries()) {
-        if (!key.startsWith("teacher_")) continue;
+        if (key.startsWith("teacher_") && key.endsWith("_sessions")) {
+          sessionByTeacher.set(
+            key.slice("teacher_".length, -"_sessions".length),
+            value,
+          );
+        }
+      }
+      const assignments: {
+        teacherId: string;
+        weeklyPeriods: number;
+        sessionSizes: FormDataEntryValue | null;
+      }[] = [];
+      for (const [key, value] of formData.entries()) {
+        if (!key.startsWith("teacher_") || key.endsWith("_sessions")) continue;
+        const teacherId = key.slice("teacher_".length);
         const periodValue = Number(value);
         if (!Number.isFinite(periodValue) || periodValue <= 0) continue;
         assignments.push({
-          teacherId: key.slice("teacher_".length),
+          teacherId,
           weeklyPeriods: periodValue,
+          sessionSizes: sessionByTeacher.get(teacherId) ?? null,
         });
       }
       const parsed = classSubjectUpdateSchema.safeParse({
         classSubjectId: id,
         weeklyPeriods: Number(formData.get("weeklyPeriods")),
-        sessionPeriods: formData.get("sessionPeriods"),
         assignments,
       });
       if (!parsed.success) {
@@ -73,7 +87,6 @@ export async function saveClassSubject(
         classId: formData.get("classId"),
         subjectId: formData.get("subjectId"),
         weeklyPeriods: formData.get("weeklyPeriods"),
-        sessionPeriods: formData.get("sessionPeriods"),
       });
       if (!parsed.success) {
         return {
@@ -107,19 +120,15 @@ export async function saveClassSubjectsBulk(
   try {
     const user = await assertPermission("manage:kurikulum");
     const weeklyBySubject = new Map<string, FormDataEntryValue>();
-    const sessionBySubject = new Map<string, FormDataEntryValue>();
     for (const [key, value] of formData.entries()) {
       if (key.startsWith("subject_")) {
         weeklyBySubject.set(key.slice("subject_".length), value);
-      } else if (key.startsWith("session_")) {
-        sessionBySubject.set(key.slice("session_".length), value);
       }
     }
     const entries = [...weeklyBySubject.entries()].map(
       ([subjectId, weeklyPeriods]) => ({
         subjectId,
         weeklyPeriods,
-        sessionPeriods: sessionBySubject.get(subjectId) ?? null,
       }),
     );
     const parsed = classSubjectsBulkSchema.safeParse({
@@ -242,7 +251,6 @@ export async function importCurriculum(
       classId: string;
       subjectId: string;
       weeklyPeriods: number;
-      sessionPeriods: number | null;
     }[] = [];
     const resolveErrors: { rowNumber: number; message: string }[] = [];
     for (const row of parsed.rows) {
@@ -270,7 +278,6 @@ export async function importCurriculum(
         classId: classRow.id,
         subjectId: subjectRow.id,
         weeklyPeriods: row.weeklyPeriods,
-        sessionPeriods: row.sessionPeriods,
       });
     }
 

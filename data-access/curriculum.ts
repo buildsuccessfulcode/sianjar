@@ -43,7 +43,6 @@ export type ClassSubjectRow = {
   subjectCode: string;
   subjectName: string;
   weeklyPeriods: number;
-  sessionPeriods: number | null;
   assignedPeriods: number;
   isActive: boolean;
   assignments: {
@@ -51,6 +50,7 @@ export type ClassSubjectRow = {
     teacherId: string;
     teacherName: string;
     weeklyPeriods: number;
+    sessionSizes: number[] | null;
   }[];
 };
 
@@ -72,7 +72,6 @@ export async function listClassSubjectRows({
       subjectCode: subjects.code,
       subjectName: subjects.name,
       weeklyPeriods: classSubjects.weeklyPeriods,
-      sessionPeriods: classSubjects.sessionPeriods,
       isActive: classSubjects.isActive,
     })
     .from(classSubjects)
@@ -103,6 +102,7 @@ export async function listClassSubjectRows({
       teacherId: teachingAssignments.teacherId,
       teacherName: users.name,
       weeklyPeriods: teachingAssignments.weeklyPeriods,
+      sessionSizes: teachingAssignments.sessionSizes,
     })
     .from(teachingAssignments)
     .innerJoin(users, eq(teachingAssignments.teacherId, users.id))
@@ -120,6 +120,7 @@ export async function listClassSubjectRows({
       teacherId: row.teacherId,
       teacherName: row.teacherName,
       weeklyPeriods: row.weeklyPeriods,
+      sessionSizes: row.sessionSizes,
     });
     assignmentsBySubject.set(row.classSubjectId, list);
   }
@@ -166,7 +167,6 @@ export async function getClassSubjectDetail(id: string) {
       subjectName: subjects.name,
       subjectCode: subjects.code,
       weeklyPeriods: classSubjects.weeklyPeriods,
-      sessionPeriods: classSubjects.sessionPeriods,
       academicYearId: classes.academicYearId,
     })
     .from(classSubjects)
@@ -216,7 +216,6 @@ export async function createClassSubject(
           classId: input.classId,
           subjectId: input.subjectId,
           weeklyPeriods: input.weeklyPeriods,
-          sessionPeriods: input.sessionPeriods,
         })
         .returning();
       await writeAudit(tx, {
@@ -255,21 +254,16 @@ export async function createClassSubjects(
     .limit(1);
   if (!classRow) throw new NotFoundError("Kelas tidak ditemukan.");
 
-  const deduped = new Map<
-    string,
-    { weeklyPeriods: number; sessionPeriods: number | null }
-  >();
+  const deduped = new Map<string, { weeklyPeriods: number }>();
   for (const entry of input.entries) {
     deduped.set(entry.subjectId, {
       weeklyPeriods: entry.weeklyPeriods,
-      sessionPeriods: entry.sessionPeriods,
     });
   }
   const entries = [...deduped.entries()].map(
     ([subjectId, value]) => ({
       subjectId,
       weeklyPeriods: value.weeklyPeriods,
-      sessionPeriods: value.sessionPeriods,
     }),
   );
   if (entries.length === 0) {
@@ -303,7 +297,6 @@ export async function createClassSubjects(
           classId: input.classId,
           subjectId: entry.subjectId,
           weeklyPeriods: entry.weeklyPeriods,
-          sessionPeriods: entry.sessionPeriods,
         })),
       )
       .onConflictDoNothing()
@@ -319,7 +312,6 @@ export async function createClassSubjects(
             id: row.id,
             subjectId: row.subjectId,
             weeklyPeriods: row.weeklyPeriods,
-            sessionPeriods: row.sessionPeriods,
           })),
         },
       });
@@ -338,13 +330,20 @@ export async function updateClassSubject(
   const existing = await getClassSubjectDetail(input.classSubjectId);
   if (!existing) throw new NotFoundError("Mapel kelas tidak ditemukan.");
 
-  const deduped = new Map<string, number>();
+  const deduped = new Map<
+    string,
+    { weeklyPeriods: number; sessionSizes: number[] | null }
+  >();
   for (const entry of input.assignments) {
-    deduped.set(entry.teacherId, entry.weeklyPeriods);
+    deduped.set(entry.teacherId, {
+      weeklyPeriods: entry.weeklyPeriods,
+      sessionSizes: entry.sessionSizes,
+    });
   }
-  const entries = [...deduped.entries()].map(([teacherId, weeklyPeriods]) => ({
+  const entries = [...deduped.entries()].map(([teacherId, value]) => ({
     teacherId,
-    weeklyPeriods,
+    weeklyPeriods: value.weeklyPeriods,
+    sessionSizes: value.sessionSizes,
   }));
 
   const [assigned] = await getDb()
@@ -368,6 +367,19 @@ export async function updateClassSubject(
       throw new ValidationError(
         `Total JP guru (${total}) harus sama dengan JP mapel (${input.weeklyPeriods}).`,
       );
+    }
+
+    for (const entry of entries) {
+      if (!entry.sessionSizes || entry.sessionSizes.length === 0) continue;
+      const sessionTotal = entry.sessionSizes.reduce(
+        (sumValue, size) => sumValue + size,
+        0,
+      );
+      if (sessionTotal !== entry.weeklyPeriods) {
+        throw new ValidationError(
+          `Total sesi guru (${sessionTotal}) harus sama dengan JP guru (${entry.weeklyPeriods}).`,
+        );
+      }
     }
 
     const teacherIds = entries.map((entry) => entry.teacherId);
@@ -398,7 +410,6 @@ export async function updateClassSubject(
       .update(classSubjects)
       .set({
         weeklyPeriods: input.weeklyPeriods,
-        sessionPeriods: input.sessionPeriods,
         updatedAt: new Date(),
       })
       .where(eq(classSubjects.id, input.classSubjectId))
@@ -415,6 +426,7 @@ export async function updateClassSubject(
           classSubjectId: input.classSubjectId,
           teacherId: entry.teacherId,
           weeklyPeriods: entry.weeklyPeriods,
+          sessionSizes: entry.sessionSizes,
         })),
       );
     }
@@ -427,12 +439,10 @@ export async function updateClassSubject(
       payload: {
         before: {
           weeklyPeriods: existing.weeklyPeriods,
-          sessionPeriods: existing.sessionPeriods,
           assignedPeriods: existingAssignedTotal,
         },
         after: {
           weeklyPeriods: input.weeklyPeriods,
-          sessionPeriods: input.sessionPeriods,
           assignments: entries,
         },
       },
@@ -466,7 +476,6 @@ export type ClassSubjectImportEntry = {
   classId: string;
   subjectId: string;
   weeklyPeriods: number;
-  sessionPeriods: number | null;
 };
 
 export type ClassSubjectImportResult = {
@@ -490,7 +499,6 @@ export async function importClassSubjects(
       classId: string;
       subjectId: string;
       weeklyPeriods: number;
-      sessionPeriods: number | null;
     }
   >();
   for (const entry of input.entries) {
@@ -498,9 +506,6 @@ export async function importClassSubjects(
     const current = merged.get(key);
     if (current) {
       current.weeklyPeriods += entry.weeklyPeriods;
-      if (entry.sessionPeriods !== null) {
-        current.sessionPeriods = entry.sessionPeriods;
-      }
     } else {
       merged.set(key, { ...entry });
     }
@@ -559,7 +564,6 @@ export async function importClassSubjects(
         classId: classSubjects.classId,
         subjectId: classSubjects.subjectId,
         weeklyPeriods: classSubjects.weeklyPeriods,
-        sessionPeriods: classSubjects.sessionPeriods,
       })
       .from(classSubjects)
       .where(
@@ -604,7 +608,6 @@ export async function importClassSubjects(
           classId: entry.classId,
           subjectId: entry.subjectId,
           weeklyPeriods: entry.weeklyPeriods,
-          sessionPeriods: entry.sessionPeriods,
         });
         created += 1;
         continue;
@@ -616,10 +619,7 @@ export async function importClassSubjects(
           `JP mapel tidak boleh lebih kecil dari total JP guru (${assigned}). Periksa pembagian guru sebelum import.`,
         );
       }
-      if (
-        entry.weeklyPeriods === existing.weeklyPeriods &&
-        entry.sessionPeriods === existing.sessionPeriods
-      ) {
+      if (entry.weeklyPeriods === existing.weeklyPeriods) {
         unchanged += 1;
         continue;
       }
@@ -628,7 +628,6 @@ export async function importClassSubjects(
         .update(classSubjects)
         .set({
           weeklyPeriods: entry.weeklyPeriods,
-          sessionPeriods: entry.sessionPeriods,
           updatedAt: new Date(),
         })
         .where(eq(classSubjects.id, existing.id));

@@ -56,7 +56,7 @@ Jika schema berubah: `npm run db:generate` lalu `npm run db:migrate`, dan update
 - Semester aktif harus berada pada tahun ajaran aktif.
 - Jadwal per semester; JP mapel (`class_subjects`) dan pembagian guru (`teaching_assignments`) per tahun ajaran.
 - Jurnal, absensi, dan nilai final tidak boleh dihapus permanen.
-- `class_subjects.session_periods` (> 1) = blok utuh yang tidak boleh dipecah (mis. Olahraga 4 JP); sisa `weekly_periods % session_periods` menjadi sesi terakhir lebih pendek. Tiap `teaching_assignments.weekly_periods` untuk mapel strict harus `>= session_periods`.
+- `teaching_assignments.session_sizes` = daftar ukuran sesi milik guru (mis. `{4,2}`), bukan setelan per mapel. Jika terisi, `SUM(session_sizes)` harus sama dengan `teaching_assignments.weekly_periods` dan tiap ukuran menjadi blok utuh yang tidak dipecah. Jika NULL, generator memakai `maxConsecutive`.
 
 ## Kebijakan Nonaktifkan vs Hapus
 

@@ -25,7 +25,6 @@ export function BulkClassSubjectsForm({
   const [query, setQuery] = useState("");
   const [selected, setSelected] = useState<Record<string, string>>({});
   const [quickPeriods, setQuickPeriods] = useState(DEFAULT_PERIODS);
-  const [quickSession, setQuickSession] = useState("");
 
   const filtered = useMemo(() => {
     const term = query.trim().toLowerCase();
@@ -89,15 +88,6 @@ export function BulkClassSubjectsForm({
           value={selected[id] || "1"}
         />
       ))}
-      {selectedIds.map((id) => (
-        <input
-          key={`session_${id}`}
-          type="hidden"
-          name={`session_${id}`}
-          value={quickSession}
-        />
-      ))}
-
       <div className="relative">
         <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
         <Input
@@ -163,24 +153,6 @@ export function BulkClassSubjectsForm({
           <Wand2 className="h-4 w-4" />
           Terapkan
         </Button>
-        <div className="space-y-1.5">
-          <label
-            htmlFor="quickSession"
-            className="text-xs font-medium text-slate-600"
-          >
-            JP per pertemuan (opsional)
-          </label>
-          <Input
-            id="quickSession"
-            type="number"
-            min={1}
-            max={40}
-            placeholder="Otomatis"
-            value={quickSession}
-            onChange={(event) => setQuickSession(event.target.value)}
-            className="h-9 w-24 py-1.5"
-          />
-        </div>
       </div>
 
       <div className="max-h-80 divide-y divide-slate-100 overflow-y-auto rounded-lg border border-slate-200">
@@ -254,8 +226,8 @@ export function BulkClassSubjectsForm({
         </p>
       ) : (
         <p className="text-xs text-slate-500">
-          Centang mapel yang ingin ditambahkan, lalu atur JP per minggu dan
-          opsional JP per pertemuan.
+          Centang mapel yang ingin ditambahkan, lalu atur JP per minggu.
+          Pembagian sesi per guru diatur setelah mapel ditambahkan.
         </p>
       )}
     </>

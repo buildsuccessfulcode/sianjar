@@ -7,7 +7,7 @@ export type GeneratorAssignment = {
   teacherId: string;
   teacherName: string;
   weeklyPeriods: number;
-  sessionPeriods: number | null;
+  sessionSizes: number[] | null;
   existingPeriods: number;
 };
 

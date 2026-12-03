@@ -49,8 +49,8 @@ type VarEntry = {
 const DEFAULT_TIME_LIMIT_SECONDS = 20;
 
 function capFor(assignment: GeneratorAssignment, maxConsecutive: number) {
-  if (assignment.sessionPeriods && assignment.sessionPeriods > 0) {
-    return assignment.sessionPeriods;
+  if (assignment.sessionSizes && assignment.sessionSizes.length > 0) {
+    return Math.max(...assignment.sessionSizes);
   }
   return Math.max(1, maxConsecutive);
 }
@@ -60,19 +60,7 @@ function clamp(value: number, min: number, max: number) {
 }
 
 function isStrictAssignment(assignment: GeneratorAssignment) {
-  return (
-    typeof assignment.sessionPeriods === "number" &&
-    assignment.sessionPeriods > 1
-  );
-}
-
-function sessionSizesFor(demand: number, sessionPeriods: number) {
-  const sizes: number[] = [];
-  const full = Math.floor(demand / sessionPeriods);
-  for (let index = 0; index < full; index += 1) sizes.push(sessionPeriods);
-  const remainder = demand % sessionPeriods;
-  if (remainder > 0) sizes.push(remainder);
-  return sizes;
+  return Boolean(assignment.sessionSizes && assignment.sessionSizes.length > 0);
 }
 
 function consecutiveWindows(periods: number[], size: number) {
@@ -197,16 +185,17 @@ export async function solveWithCpSat(
       assignment.weeklyPeriods - assignment.existingPeriods,
     );
     if (demand <= 0) continue;
-    const sessionPeriods = assignment.sessionPeriods as number;
-    if (demand < sessionPeriods) {
-      return {
-        status: "INFEASIBLE",
-        placements: [],
-        message: `Jatah ${assignment.classLabel} · ${assignment.subjectName} hanya ${demand} JP, lebih kecil dari JP per pertemuan ${sessionPeriods}.`,
-      };
+    const configuredSizes = assignment.sessionSizes ?? [];
+    const sizes: number[] = [];
+    let remaining = demand;
+    for (const sessionSize of configuredSizes) {
+      if (remaining <= 0) break;
+      const size = Math.min(sessionSize, remaining);
+      sizes.push(size);
+      remaining -= size;
     }
+    if (remaining > 0) sizes.push(remaining);
     const assignmentEntries = byAssignment.get(assignment.id) ?? [];
-    const sizes = sessionSizesFor(demand, sessionPeriods);
     const allStarts: StartEntry[] = [];
 
     for (let sessionIndex = 0; sessionIndex < sizes.length; sessionIndex += 1) {

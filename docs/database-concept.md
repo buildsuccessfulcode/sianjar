@@ -393,11 +393,10 @@ PK `(semester_id, day_of_week)`. Setiap semester memiliki 7 baris; default aktif
 | `class_id` | uuid | FK `classes(id)` RESTRICT |
 | `subject_id` | uuid | FK `subjects(id)` RESTRICT |
 | `weekly_periods` | smallint | NOT NULL, CHECK 1–40 |
-| `session_periods` | smallint | NULL, CHECK 1–40; ukuran JP satu pertemuan |
 | `is_active` | boolean | NOT NULL DEFAULT true |
 | `created_at`, `updated_at` | timestamptz | NOT NULL DEFAULT now() |
 
-UNIQUE `(class_id, subject_id)`; index `(subject_id)`. Berlaku per kelas pada tahun ajaran dan dipakai kedua semester. `session_periods` opsional: bila diisi (> 1), generator **wajib** menempatkan JP sebagai blok utuh sebesar nilai ini dan tidak memecahnya menjadi 1 JP (mis. Olahraga 4 JP = satu blok 4 JP). `weekly_periods` dibagi menjadi `floor(W/S)` sesi penuh ditambah satu sesi sisa `W % S` yang boleh lebih pendek. Bila NULL, generator memakai `maxConsecutive` dari opsi generate dan boleh memecah sisa menjadi 1 JP. Invariant aplikasi: `session_periods <= weekly_periods`; untuk mode ketat, tiap jatah guru (`teaching_assignments.weekly_periods`) harus `>= session_periods`.
+UNIQUE `(class_id, subject_id)`; index `(subject_id)`. Berlaku per kelas pada tahun ajaran dan dipakai kedua semester. JP mingguan dibagi ke guru melalui `teaching_assignments`; ukuran sesi diatur per guru, bukan per mapel.
 
 ### 4.21 `teaching_assignments` — pembagian JP ke guru
 
@@ -407,10 +406,11 @@ UNIQUE `(class_id, subject_id)`; index `(subject_id)`. Berlaku per kelas pada ta
 | `class_subject_id` | uuid | FK `class_subjects(id)` ON DELETE CASCADE |
 | `teacher_id` | uuid | FK `users(id)` RESTRICT |
 | `weekly_periods` | smallint | NOT NULL, CHECK 1–40 |
+| `session_sizes` | smallint[] | NULL; daftar ukuran sesi milik guru |
 | `created_at`, `updated_at` | timestamptz | NOT NULL DEFAULT now() |
 
 UNIQUE `(class_subject_id, teacher_id)`; index `(teacher_id)`.
-Invariant aplikasi: `SUM(teaching_assignments.weekly_periods) = class_subjects.weekly_periods`; guru wajib terpetakan di `teacher_subjects`.
+Invariant aplikasi: `SUM(teaching_assignments.weekly_periods) = class_subjects.weekly_periods`; guru wajib terpetakan di `teacher_subjects`; jika `session_sizes` diisi, setiap elemen 1–40 dan `SUM(session_sizes) = teaching_assignments.weekly_periods`. Generator **wajib** menempatkan tiap elemen sebagai blok utuh yang tidak dipecah (mis. `{4,2}` = sesi 4 JP lalu 2 JP). Bila NULL, generator memakai `maxConsecutive` dari opsi generate dan boleh memecah JP menjadi blok lebih kecil.
 
 ### 4.22 `schedule_runs` — draft generator
 

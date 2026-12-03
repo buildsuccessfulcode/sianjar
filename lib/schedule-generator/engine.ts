@@ -62,12 +62,16 @@ function gapPenalty(set: Set<number>) {
   return Math.max(0, max - min + 1 - set.size);
 }
 
+function hasSessionList(assignment: GeneratorAssignment) {
+  return Boolean(assignment.sessionSizes && assignment.sessionSizes.length > 0);
+}
+
 function capFor(
   assignment: GeneratorAssignment,
   maxConsecutive: number,
 ) {
-  if (assignment.sessionPeriods && assignment.sessionPeriods > 0) {
-    return assignment.sessionPeriods;
+  if (assignment.sessionSizes && assignment.sessionSizes.length > 0) {
+    return Math.max(...assignment.sessionSizes);
   }
   return Math.max(1, maxConsecutive);
 }
@@ -402,7 +406,7 @@ function runAttempt(
   >();
   for (const unit of units) {
     if (placedMap.has(unit.key)) continue;
-    if (unit.assignment.sessionPeriods && unit.assignment.sessionPeriods > 1) {
+    if (hasSessionList(unit.assignment)) {
       continue;
     }
     const entry = pending.get(unit.assignment.id);
@@ -503,6 +507,19 @@ function generateHeuristic(input: GeneratorInput): GeneratorResult {
       assignment.weeklyPeriods - assignment.existingPeriods,
     );
     demandByAssignment.set(assignment.id, demand);
+    if (hasSessionList(assignment)) {
+      let remaining = demand;
+      for (const sessionSize of assignment.sessionSizes ?? []) {
+        if (remaining <= 0) break;
+        const size = Math.min(sessionSize, remaining);
+        units.push({ assignment, key: key += 1, size });
+        remaining -= size;
+      }
+      if (remaining > 0) {
+        units.push({ assignment, key: key += 1, size: remaining });
+      }
+      continue;
+    }
     const target = capFor(assignment, input.maxConsecutive);
     let remaining = demand;
     while (remaining > 0) {

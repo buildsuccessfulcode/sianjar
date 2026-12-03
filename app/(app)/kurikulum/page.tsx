@@ -403,11 +403,6 @@ export default async function CurriculumPage({
                   </TableCell>
                   <TableCell>
                     <Badge variant="primary">{row.weeklyPeriods} JP</Badge>
-                    <p className="mt-1 text-xs text-slate-500">
-                      {row.sessionPeriods
-                        ? `Blok ${row.sessionPeriods} JP (utuh)`
-                        : "Pertemuan otomatis"}
-                    </p>
                   </TableCell>
                   <TableCell>
                     {row.assignments.length === 0 ? (
@@ -422,6 +417,13 @@ export default async function CurriculumPage({
                             <span className="text-slate-500">
                               · {assignment.weeklyPeriods} JP
                             </span>
+                            {assignment.sessionSizes &&
+                            assignment.sessionSizes.length > 0 ? (
+                              <span className="text-slate-400">
+                                {" "}
+                                ({assignment.sessionSizes.join("+")})
+                              </span>
+                            ) : null}
                           </li>
                         ))}
                       </ul>
@@ -465,22 +467,6 @@ export default async function CurriculumPage({
                             required
                           />
                         </Field>
-                        <Field
-                          label="JP per pertemuan"
-                          htmlFor="sessionPeriods"
-                          name="sessionPeriods"
-                          hint="Jika diisi, JP dijadwalkan sebagai blok utuh dan tidak dipecah. Contoh 4 = 4 JP sekali pertemuan; sisa JP menjadi sesi terakhir yang lebih pendek. Kosongkan untuk pertemuan otomatis."
-                        >
-                          <Input
-                            id="sessionPeriods"
-                            name="sessionPeriods"
-                            type="number"
-                            min={1}
-                            max={40}
-                            placeholder="Otomatis"
-                            defaultValue={row.sessionPeriods ?? ""}
-                          />
-                        </Field>
                         {teachers.length === 0 ? (
                           <Alert variant="warning">
                             Belum ada guru yang dipetakan ke mapel ini. Atur di
@@ -492,7 +478,10 @@ export default async function CurriculumPage({
                             <p className="text-sm text-slate-500">
                               Isi JP untuk guru yang mengampu. Kosongkan atau isi
                               0 bila tidak mengampu. Total JP guru harus sama
-                              dengan JP mapel.
+                              dengan JP mapel. Sesi mengatur pembagian blok per
+                              guru, mis. <span className="font-medium">4,2</span>{" "}
+                              berarti dua pertemuan 4 JP dan 2 JP. Kosongkan
+                              untuk pembagian otomatis.
                             </p>
                             {teachers.map((teacher) => {
                               const existing = row.assignments.find(
@@ -500,20 +489,44 @@ export default async function CurriculumPage({
                                   assignment.teacherId === teacher.id,
                               );
                               return (
-                                <Field
+                                <div
                                   key={teacher.id}
-                                  label={teacher.name}
-                                  htmlFor={`teacher_${teacher.id}`}
+                                  className="space-y-2 rounded-lg border border-slate-200 p-3"
                                 >
-                                  <Input
-                                    id={`teacher_${teacher.id}`}
-                                    name={`teacher_${teacher.id}`}
-                                    type="number"
-                                    min={0}
-                                    max={40}
-                                    defaultValue={existing?.weeklyPeriods ?? 0}
-                                  />
-                                </Field>
+                                  <p className="text-sm font-medium text-slate-800">
+                                    {teacher.name}
+                                  </p>
+                                  <div className="grid gap-2 sm:grid-cols-2">
+                                    <Field
+                                      label="JP / minggu"
+                                      htmlFor={`teacher_${teacher.id}`}
+                                    >
+                                      <Input
+                                        id={`teacher_${teacher.id}`}
+                                        name={`teacher_${teacher.id}`}
+                                        type="number"
+                                        min={0}
+                                        max={40}
+                                        defaultValue={existing?.weeklyPeriods ?? 0}
+                                      />
+                                    </Field>
+                                    <Field
+                                      label="Sesi"
+                                      htmlFor={`teacher_${teacher.id}_sessions`}
+                                      hint="Mis. 4,2. Total sesi harus sama dengan JP guru."
+                                    >
+                                      <Input
+                                        id={`teacher_${teacher.id}_sessions`}
+                                        name={`teacher_${teacher.id}_sessions`}
+                                        type="text"
+                                        placeholder="Otomatis"
+                                        defaultValue={
+                                          existing?.sessionSizes?.join(",") ?? ""
+                                        }
+                                      />
+                                    </Field>
+                                  </div>
+                                </div>
                               );
                             })}
                           </div>

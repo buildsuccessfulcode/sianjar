@@ -8,54 +8,50 @@ function emptyToNull(value: unknown) {
   return value;
 }
 
-const sessionPeriodsSchema = z.preprocess(
-  emptyToNull,
-  z.coerce
-    .number()
-    .int("JP per pertemuan harus bilangan bulat")
-    .min(1, "JP per pertemuan minimal 1")
-    .max(40, "JP per pertemuan maksimal 40")
+function toNumberList(value: unknown) {
+  if (Array.isArray(value)) return value;
+  if (typeof value === "string") {
+    return value
+      .split(/[\s,;]+/)
+      .map((part) => part.trim())
+      .filter((part) => part.length > 0);
+  }
+  return value;
+}
+
+const sessionSizesSchema = z.preprocess(
+  (value) => emptyToNull(toNumberList(value)),
+  z
+    .array(
+      z.coerce
+        .number()
+        .int("Ukuran sesi harus bilangan bulat")
+        .min(1, "Ukuran sesi minimal 1")
+        .max(40, "Ukuran sesi maksimal 40"),
+    )
+    .min(1, "Isi minimal satu ukuran sesi")
+    .max(40, "Maksimal 40 sesi per guru")
     .nullable(),
 );
 
-function assertSessionWithinWeekly(value: {
-  sessionPeriods: number | null;
-  weeklyPeriods: number;
-}) {
-  return value.sessionPeriods === null || value.sessionPeriods <= value.weeklyPeriods;
-}
+const weeklyPeriodsSchema = z.coerce
+  .number()
+  .int("JP harus bilangan bulat")
+  .min(1, "JP minimal 1")
+  .max(40, "JP maksimal 40");
 
-const sessionWithinWeeklyMessage = {
-  message: "JP per pertemuan tidak boleh melebihi JP per minggu",
-  path: ["sessionPeriods"],
-};
-
-export const classSubjectSchema = z
-  .object({
-    classId: uuidSchema,
-    subjectId: uuidSchema,
-    weeklyPeriods: z.coerce
-      .number()
-      .int("JP harus bilangan bulat")
-      .min(1, "JP minimal 1")
-      .max(40, "JP maksimal 40"),
-    sessionPeriods: sessionPeriodsSchema,
-  })
-  .refine(assertSessionWithinWeekly, sessionWithinWeeklyMessage);
+export const classSubjectSchema = z.object({
+  classId: uuidSchema,
+  subjectId: uuidSchema,
+  weeklyPeriods: weeklyPeriodsSchema,
+});
 
 export type ClassSubjectInput = z.infer<typeof classSubjectSchema>;
 
-export const classSubjectBulkEntrySchema = z
-  .object({
-    subjectId: uuidSchema,
-    weeklyPeriods: z.coerce
-      .number()
-      .int("JP harus bilangan bulat")
-      .min(1, "JP minimal 1")
-      .max(40, "JP maksimal 40"),
-    sessionPeriods: sessionPeriodsSchema,
-  })
-  .refine(assertSessionWithinWeekly, sessionWithinWeeklyMessage);
+export const classSubjectBulkEntrySchema = z.object({
+  subjectId: uuidSchema,
+  weeklyPeriods: weeklyPeriodsSchema,
+});
 
 export const classSubjectsBulkSchema = z.object({
   classId: uuidSchema,
@@ -66,49 +62,47 @@ export const classSubjectsBulkSchema = z.object({
 
 export type ClassSubjectsBulkInput = z.infer<typeof classSubjectsBulkSchema>;
 
-export const curriculumImportRowSchema = z
-  .object({
-    classLabel: z
-      .string()
-      .trim()
-      .min(1, "Kelas wajib diisi")
-      .max(50, "Nama kelas terlalu panjang"),
-    subjectCode: z
-      .string()
-      .trim()
-      .min(1, "Kode mapel wajib diisi")
-      .max(20, "Kode mapel terlalu panjang"),
-    weeklyPeriods: z.coerce
-      .number()
-      .int("JP harus bilangan bulat")
-      .min(1, "JP minimal 1")
-      .max(40, "JP maksimal 40"),
-    sessionPeriods: sessionPeriodsSchema,
-  })
-  .refine(assertSessionWithinWeekly, sessionWithinWeeklyMessage);
+export const curriculumImportRowSchema = z.object({
+  classLabel: z
+    .string()
+    .trim()
+    .min(1, "Kelas wajib diisi")
+    .max(50, "Nama kelas terlalu panjang"),
+  subjectCode: z
+    .string()
+    .trim()
+    .min(1, "Kode mapel wajib diisi")
+    .max(20, "Kode mapel terlalu panjang"),
+  weeklyPeriods: weeklyPeriodsSchema,
+});
 
 export type CurriculumImportRow = z.infer<typeof curriculumImportRowSchema>;
 
-export const teachingAssignmentEntrySchema = z.object({
-  teacherId: uuidSchema,
-  weeklyPeriods: z.coerce.number().int().min(1).max(40),
-});
+export const teachingAssignmentEntrySchema = z
+  .object({
+    teacherId: uuidSchema,
+    weeklyPeriods: weeklyPeriodsSchema,
+    sessionSizes: sessionSizesSchema,
+  })
+  .refine(
+    (value) =>
+      value.sessionSizes === null ||
+      value.sessionSizes.reduce((total, size) => total + size, 0) ===
+        value.weeklyPeriods,
+    {
+      message: "Total sesi harus sama dengan JP guru",
+      path: ["sessionSizes"],
+    },
+  );
 
 export type TeachingAssignmentEntry = z.infer<
   typeof teachingAssignmentEntrySchema
 >;
 
-export const classSubjectUpdateSchema = z
-  .object({
-    classSubjectId: uuidSchema,
-    weeklyPeriods: z.coerce
-      .number()
-      .int("JP harus bilangan bulat")
-      .min(1, "JP minimal 1")
-      .max(40, "JP maksimal 40"),
-    sessionPeriods: sessionPeriodsSchema,
-    assignments: z.array(teachingAssignmentEntrySchema),
-  })
-  .refine(assertSessionWithinWeekly, sessionWithinWeeklyMessage);
+export const classSubjectUpdateSchema = z.object({
+  classSubjectId: uuidSchema,
+  weeklyPeriods: weeklyPeriodsSchema,
+  assignments: z.array(teachingAssignmentEntrySchema),
+});
 
 export type ClassSubjectUpdateInput = z.infer<typeof classSubjectUpdateSchema>;

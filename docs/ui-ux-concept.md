@@ -285,10 +285,10 @@ Kalender Mingguan · Ganjil 2026/2027
 
 - Filter tahun ajaran dan kelas.
 - Kartu ringkasan: total JP kelas, kapasitas minggu, sisa kapasitas.
-- Tabel mapel: nama mapel, JP/minggu + JP/pertemuan, daftar guru + JP, status cocok/tidak. Bila JP per pertemuan diisi, badge menampilkan **“Blok S JP (utuh)”** yang menandakan JP tidak boleh dipecah.
-- Modal **Tambah Mapel** bersifat massal: cari mapel, centang beberapa mapel sekaligus, atur JP per baris dan opsional JP per pertemuan (isian cepat berlaku untuk semua mapel terpilih), lalu simpan. Mapel yang sudah ada di kelas dilewati otomatis.
-- Modal **Ubah JP & Guru** menampilkan input JP mapel, JP per pertemuan (opsional), sekaligus guru yang terpetakan dengan input JP masing-masing; total JP guru harus sama dengan JP mapel sehingga JP dapat diturunkan asalkan pembagian guru ikut disesuaikan dalam satu simpan. Bila JP per pertemuan diisi (> 1), JP dijadwalkan sebagai blok utuh yang tidak dipecah; tiap jatah guru harus minimal sebesar JP per pertemuan. Bila belum ada guru terpetakan dan belum ada pembagian guru, JP mapel dapat diubah tanpa pembagian guru.
-- Modal **Import Excel** mengunggah template `.xlsx` berisi kolom Kelas, Kode Mapel, Nama Mapel, JP per Minggu, dan JP per Pertemuan (opsional) untuk semua kelas pada tahun ajaran terpilih; tersedia tautan unduh template. Baris kelas+mapel yang sama dijumlahkan, mapel baru tidak dibuat otomatis, dan import dibatalkan seluruhnya bila ada baris tidak valid.
+- Tabel mapel: nama mapel, JP/minggu, daftar guru + JP + daftar sesi (mis. `6 JP (4+2)`), status cocok/tidak.
+- Modal **Tambah Mapel** bersifat massal: cari mapel, centang beberapa mapel sekaligus, atur JP per baris (isian cepat berlaku untuk semua mapel terpilih), lalu simpan. Mapel yang sudah ada di kelas dilewati otomatis. Pembagian sesi per guru diatur setelah mapel ditambahkan.
+- Modal **Ubah JP & Guru** menampilkan input JP mapel, lalu tiap guru memiliki input JP/minggu dan input sesi (mis. `4,2`); total JP guru harus sama dengan JP mapel dan total sesi harus sama dengan JP guru, sehingga JP dapat diturunkan asalkan pembagian guru ikut disesuaikan dalam satu simpan. Sesi kosong berarti pembagian otomatis. Bila belum ada guru terpetakan dan belum ada pembagian guru, JP mapel dapat diubah tanpa pembagian guru.
+- Modal **Import Excel** mengunggah template `.xlsx` berisi kolom Kelas, Kode Mapel, Nama Mapel, dan JP per Minggu untuk semua kelas pada tahun ajaran terpilih; tersedia tautan unduh template. Baris kelas+mapel yang sama dijumlahkan, mapel baru tidak dibuat otomatis, dan import dibatalkan seluruhnya bila ada baris tidak valid. Pembagian sesi per guru diatur setelah import.
 - Aksi **Hapus** menghapus mapel dari kelas terpilih beserta pembagian gurunya.
 - Peringatan bila total JP kelas tidak sama dengan kapasitas semester (kurang atau melebihi) yang diturunkan dari slot `LESSON` di `/jadwal/jam`.
 
@@ -299,7 +299,7 @@ Kalender Mingguan · Ganjil 2026/2027
 - Tabel **Total JP Kelas vs Kapasitas /jadwal/jam**: per kelas menampilkan JP terbagi, kapasitas, dan status **Penuh / Kurang X JP / Kelebihan X JP**.
 - Bila kapasitas minggu 0 JP (jam belum diatur), readiness menampilkan error dengan tautan **Atur / salin jam pelajaran** ke `/jadwal/jam`.
 - Bila total JP kelas kurang dari kapasitas, readiness menampilkan error dengan tautan **Atur JP di Kurikulum Kelas** ke `/kurikulum`; generate ditolak sampai total JP sama dengan kapasitas.
-- Form opsi: batas JP berurutan (default 2, dipakai sebagai fallback untuk mapel tanpa JP per pertemuan), jumlah percobaan heuristik (default 24), dan batas waktu solver CP-SAT (default 20 detik, hanya dipakai bila hasil cepat masih menyisakan slot kosong).
+- Form opsi: batas JP berurutan (default 2, dipakai sebagai fallback untuk guru tanpa daftar sesi), jumlah percobaan heuristik (default 24), dan batas waktu solver CP-SAT (default 20 detik, hanya dipakai bila hasil cepat masih menyisakan slot kosong).
 - Tombol **Buat Pratinjau** menghasilkan draft; nonaktif selama readiness masih memiliki error (mis. total JP kelas belum sama dengan kapasitas atau beban guru kurang). Bila heuristik dan CP-SAT tidak dapat mengisi seluruh slot, generate ditolak dan tidak menyimpan draft.
 - Pratinjau menampilkan statistik, status solver (`HEURISTIC`/`OPTIMAL`/`FEASIBLE`), dan kartu blok jadwal per kelas lalu per hari (semua kelas terbuka). Tiap hari menampilkan `X/Y JP` sesuai jumlah slot `LESSON` hari itu; draft lama yang belum penuh tetap menampilkan daftar **Jam kosong**.
 - Tombol **Commit ke Jadwal** hanya tampil untuk draft dengan coverage penuh; draft yang masih memiliki slot kosong menampilkan peringatan dan tombol commit dinonaktifkan. Tombol **Batalkan** selalu tersedia.

@@ -131,7 +131,6 @@ type GenerationData = {
     classLabel: string;
     subjectName: string;
     weeklyPeriods: number;
-    sessionPeriods: number | null;
   }[];
   assignmentRows: {
     id: string;
@@ -143,7 +142,7 @@ type GenerationData = {
     classLabel: string;
     subjectName: string;
     weeklyPeriods: number;
-    sessionPeriods: number | null;
+    sessionSizes: number[] | null;
   }[];
   existingSchedules: {
     classId: string;
@@ -228,7 +227,6 @@ async function loadGenerationData(semesterId: string): Promise<GenerationData> {
           departmentCode: departments.code,
           subjectName: subjects.name,
           weeklyPeriods: classSubjects.weeklyPeriods,
-          sessionPeriods: classSubjects.sessionPeriods,
         })
         .from(classSubjects)
         .innerJoin(classes, eq(classSubjects.classId, classes.id))
@@ -268,7 +266,6 @@ async function loadGenerationData(semesterId: string): Promise<GenerationData> {
     classLabel: classLabel(row),
     subjectName: row.subjectName,
     weeklyPeriods: row.weeklyPeriods,
-    sessionPeriods: row.sessionPeriods,
   }));
   const classSubjectById = new Map(
     normalizedClassSubjects.map((row) => [row.id, row]),
@@ -283,6 +280,7 @@ async function loadGenerationData(semesterId: string): Promise<GenerationData> {
             teacherId: teachingAssignments.teacherId,
             teacherName: users.name,
             weeklyPeriods: teachingAssignments.weeklyPeriods,
+            sessionSizes: teachingAssignments.sessionSizes,
           })
           .from(teachingAssignments)
           .innerJoin(users, eq(teachingAssignments.teacherId, users.id))
@@ -309,7 +307,7 @@ async function loadGenerationData(semesterId: string): Promise<GenerationData> {
         classLabel: subject.classLabel,
         subjectName: subject.subjectName,
         weeklyPeriods: row.weeklyPeriods,
-        sessionPeriods: subject.sessionPeriods,
+        sessionSizes: row.sessionSizes,
       };
     })
     .filter((row): row is NonNullable<typeof row> => row !== null);
@@ -555,38 +553,28 @@ function buildReadiness(data: GenerationData): GenerationReadiness {
     (max, day) => Math.max(max, longestConsecutiveRun(day.lessonPeriods)),
     0,
   );
-  const assignmentsByClassSubject = new Map<
-    string,
-    GenerationData["assignmentRows"]
-  >();
-  for (const row of data.assignmentRows) {
-    const list = assignmentsByClassSubject.get(row.classSubjectId) ?? [];
-    list.push(row);
-    assignmentsByClassSubject.set(row.classSubjectId, list);
-  }
-  for (const row of data.classSubjectRows) {
-    if (lockedClassIds.has(row.classId)) continue;
-    const session = row.sessionPeriods;
-    if (!session || session <= 1) continue;
-    if (maxConsecutive < session) {
+  for (const assignment of data.assignmentRows) {
+    if (lockedClassIds.has(assignment.classId)) continue;
+    if (!assignment.sessionSizes || assignment.sessionSizes.length === 0) {
+      continue;
+    }
+    const sessionTotal = assignment.sessionSizes.reduce(
+      (total, size) => total + size,
+      0,
+    );
+    if (sessionTotal !== assignment.weeklyPeriods) {
       warnings.push({
         level: "error",
-        message: `${row.classLabel} · ${row.subjectName}: JP per pertemuan ${session} JP, tetapi tidak ada hari dengan ${session} jam pelajaran berurutan. Atur susunan jam atau turunkan JP per pertemuan.`,
+        message: `${assignment.classLabel} · ${assignment.subjectName}: Guru ${assignment.teacherName} memiliki total sesi ${sessionTotal} JP, tidak sama dengan JP guru ${assignment.weeklyPeriods} JP. Perbaiki pembagian sesi di Kurikulum Kelas.`,
       });
       continue;
     }
-    for (const assignment of assignmentsByClassSubject.get(row.id) ?? []) {
-      if (assignment.weeklyPeriods < session) {
-        warnings.push({
-          level: "error",
-          message: `${row.classLabel} · ${row.subjectName}: Guru ${assignment.teacherName} hanya mendapat ${assignment.weeklyPeriods} JP, lebih kecil dari JP per pertemuan ${session}. Gunakan satu guru atau jatah kelipatan ${session} JP.`,
-        });
-      } else if (assignment.weeklyPeriods % session !== 0) {
-        warnings.push({
-          level: "warning",
-          message: `${row.classLabel} · ${row.subjectName}: jatah Guru ${assignment.teacherName} (${assignment.weeklyPeriods} JP) akan menghasilkan sesi terakhir lebih pendek dari ${session} JP.`,
-        });
-      }
+    const largestSession = Math.max(...assignment.sessionSizes);
+    if (maxConsecutive < largestSession) {
+      warnings.push({
+        level: "error",
+        message: `${assignment.classLabel} · ${assignment.subjectName}: Guru ${assignment.teacherName} memiliki sesi ${largestSession} JP, tetapi tidak ada hari dengan ${largestSession} jam pelajaran berurutan. Atur susunan jam atau ubah pembagian sesi.`,
+      });
     }
   }
 
@@ -712,7 +700,7 @@ export async function createScheduleRun(
       teacherId: row.teacherId,
       teacherName: row.teacherName,
       weeklyPeriods: row.weeklyPeriods,
-      sessionPeriods: row.sessionPeriods,
+      sessionSizes: row.sessionSizes,
       existingPeriods:
         existingCounts.get(
           `${row.classId}:${row.subjectId}:${row.teacherId}`,

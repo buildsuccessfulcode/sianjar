@@ -311,7 +311,7 @@ export default async function GenerateSchedulePage({
                   label="Batas JP berurutan"
                   htmlFor="maxConsecutive"
                   name="maxConsecutive"
-                  hint="Fallback untuk mapel yang belum diatur JP per pertemuan."
+                  hint="Fallback untuk guru yang belum diatur pembagian sesinya."
                 >
                   <Input
                     id="maxConsecutive"

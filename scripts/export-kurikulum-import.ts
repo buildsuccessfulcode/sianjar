@@ -55,7 +55,6 @@ async function main() {
     { header: "Kode Mapel", key: "subjectCode", width: 18 },
     { header: "Nama Mapel", key: "subjectName", width: 38 },
     { header: "JP per Minggu", key: "weeklyPeriods", width: 16 },
-    { header: "JP per Pertemuan", key: "sessionPeriods", width: 18 },
   ];
 
   const headerRow = worksheet.getRow(1);
@@ -74,14 +73,12 @@ async function main() {
       subjectCode: row.subjectCode,
       subjectName: SUBJECT_NAMES[row.subjectCode] ?? "",
       weeklyPeriods: row.weeklyPeriods,
-      sessionPeriods: null,
     })),
   );
   worksheet.getColumn("classLabel").numFmt = "@";
   worksheet.getColumn("subjectCode").numFmt = "@";
   worksheet.getColumn("weeklyPeriods").numFmt = "0";
-  worksheet.getColumn("sessionPeriods").numFmt = "0";
-  worksheet.autoFilter = "A1:E1";
+  worksheet.autoFilter = "A1:D1";
 
   const guide = workbook.addWorksheet("Petunjuk");
   guide.getColumn(1).width = 110;
@@ -98,7 +95,7 @@ async function main() {
     ],
     ["5. Mapel baru tidak dibuat otomatis; kode mapel harus ada di master."],
     [
-      "6. JP per Pertemuan (opsional) membuat JP dijadwalkan sebagai blok utuh yang tidak dipecah; sisa JP menjadi sesi terakhir lebih pendek. Kosongkan untuk pertemuan otomatis.",
+      "6. Pembagian sesi per guru (mis. 4,2) diatur setelah import melalui menu Kurikulum Kelas.",
     ],
   ]);
   guide.getRow(1).font = { bold: true, size: 14 };
