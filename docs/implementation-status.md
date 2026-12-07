@@ -53,6 +53,7 @@ Dokumen ini mencatat apa yang sudah diimplementasikan, apa yang belum, dan batas
 | Bulk aksi | ✅ | Enrollment massal + ubah status massal; mapping mapel massal; status aktif/nonaktif siswa massal |
 | Import Excel siswa | ✅ P1 | Template `.xlsx` + kolom Kelas opsional, import siswa + enrollment transaksional, validasi baris, audit |
 | Import Excel kurikulum | ✅ | Template `.xlsx` (Kelas, Kode Mapel, Nama Mapel, JP), cocokkan kelas tahun terpilih + kode mapel aktif, duplikat dijumlahkan, upsert `class_subjects` transaksional dengan proteksi JP guru, audit, unduh template ber-permission |
+| Download Excel siswa & guru | ✅ | Route handler `.xlsx` mengikuti filter aktif (tahun ajaran, kelas, gender, status, enrollment, mapel, pencarian) dan urutan tampilan; tanpa pagination |
 | Override promosi per siswa | ❌ P1 | Mapping per kelas; backend mendukung status per enrollment |
 | Edit jurnal window 7 hari | ❌ P1 | Saat ini tanpa batas |
 
@@ -177,6 +178,8 @@ Dokumen ini mencatat apa yang sudah diimplementasikan, apa yang belum, dan batas
 | `/promosi` | Admin (commit), Waka (preview) |
 | `/audit` | Admin, Waka |
 | `/admin/*` | Admin |
+| `/admin/siswa/export` | route handler Excel data siswa sesuai filter (`.xlsx`, `manage:master_data`) |
+| `/admin/guru/export` | route handler Excel data guru sesuai filter (`.xlsx`, `manage:master_data`) |
 
 ---
 

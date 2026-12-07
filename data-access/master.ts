@@ -2493,6 +2493,8 @@ export async function listClassesPaged(
   );
 }
 
+const EXPORT_ROW_CAP = 100000;
+
 export type TeacherListFilters = {
   q?: string;
   status?: StatusFilter;
@@ -2502,6 +2504,17 @@ export type TeacherListFilters = {
   page?: number;
   perPage?: number;
 };
+
+export async function listTeachersForExport(
+  filters: Omit<TeacherListFilters, "page" | "perPage">,
+) {
+  const result = await listTeachersPaged({
+    ...filters,
+    page: 1,
+    perPage: EXPORT_ROW_CAP,
+  });
+  return result.rows;
+}
 
 export async function listTeachersPaged(
   filters: TeacherListFilters,
@@ -2587,6 +2600,17 @@ export type StudentListFilters = {
   page?: number;
   perPage?: number;
 };
+
+export async function listStudentsForExport(
+  filters: Omit<StudentListFilters, "page" | "perPage">,
+) {
+  const result = await listStudentsPaged({
+    ...filters,
+    page: 1,
+    perPage: EXPORT_ROW_CAP,
+  });
+  return result.rows;
+}
 
 export async function listStudentsPaged(
   filters: StudentListFilters,

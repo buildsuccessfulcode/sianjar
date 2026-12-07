@@ -80,6 +80,18 @@ export default async function StudentPage({
     getActiveAcademicYear(),
   ]);
   const effectiveYearId = selectedYearId ?? activeYear?.id ?? "";
+
+  const exportParams = new URLSearchParams();
+  if (effectiveYearId) exportParams.set("year", effectiveYearId);
+  if (q) exportParams.set("q", q);
+  if (classId) exportParams.set("classId", classId);
+  if (gender) exportParams.set("gender", gender);
+  if (status) exportParams.set("status", status);
+  if (enrollmentStatus) exportParams.set("enrollmentStatus", enrollmentStatus);
+  exportParams.set("sort", sort);
+  exportParams.set("dir", dir);
+  const exportHref = `${BASE_PATH}/export?${exportParams.toString()}`;
+
   const classes = effectiveYearId ? await listClasses(effectiveYearId) : [];
   const result = await listStudentsPaged({
     academicYearId: effectiveYearId || null,
@@ -101,6 +113,13 @@ export default async function StudentPage({
         description="Data siswa tidak menyimpan kelas secara langsung. Kelas diatur melalui Enrollment."
         actions={
           <>
+            <a
+              href={exportHref}
+              className={buttonVariants({ variant: "secondary" })}
+            >
+              <Download className="h-4 w-4" />
+              Download Excel
+            </a>
             <Link
               href="/admin/enrollment"
               className={buttonVariants({ variant: "secondary" })}

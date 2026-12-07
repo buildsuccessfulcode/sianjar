@@ -1,7 +1,8 @@
 ﻿import type { Metadata } from "next";
-import { Plus } from "lucide-react";
+import { Download, Plus } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
+import { buttonVariants } from "@/components/ui/button";
 import { FilterBar } from "@/components/ui/filter-bar";
 import { Checkbox, Field, Input, Select, Textarea } from "@/components/ui/form";
 import { ListQueryHidden } from "@/components/ui/list-query-hidden";
@@ -157,6 +158,14 @@ export default async function TeacherPage({
   const perPage = parsePerPage(params.perPage);
   const returnTo = buildListHref(BASE_PATH, params);
 
+  const exportParams = new URLSearchParams();
+  if (q) exportParams.set("q", q);
+  if (status) exportParams.set("status", status);
+  if (subjectId) exportParams.set("subject", subjectId);
+  exportParams.set("sort", sort);
+  exportParams.set("dir", dir);
+  const exportHref = `${BASE_PATH}/export?${exportParams.toString()}`;
+
   const [result, subjects] = await Promise.all([
     listTeachersPaged({ q, status, subjectId, sort, dir, page, perPage }),
     listSubjects(),
@@ -183,17 +192,26 @@ export default async function TeacherPage({
         title="Guru"
         description="Akun guru dibuat bersama profil kepegawaian dan mapping mapel."
         actions={
-          <ModalForm
-            action={saveTeacher}
-            returnTo={returnTo}
-            triggerLabel="Tambah Guru"
-            triggerIcon={<Plus className="h-4 w-4" />}
-            title="Tambah Guru"
-            description="Mapping mapel dipakai saat membuat jadwal."
-            submitLabel="Tambah Guru"
-          >
-            <TeacherFields subjects={subjects} subjectIds={new Set()} />
-          </ModalForm>
+          <>
+            <a
+              href={exportHref}
+              className={buttonVariants({ variant: "secondary" })}
+            >
+              <Download className="h-4 w-4" />
+              Download Excel
+            </a>
+            <ModalForm
+              action={saveTeacher}
+              returnTo={returnTo}
+              triggerLabel="Tambah Guru"
+              triggerIcon={<Plus className="h-4 w-4" />}
+              title="Tambah Guru"
+              description="Mapping mapel dipakai saat membuat jadwal."
+              submitLabel="Tambah Guru"
+            >
+              <TeacherFields subjects={subjects} subjectIds={new Set()} />
+            </ModalForm>
+          </>
         }
       />
 
