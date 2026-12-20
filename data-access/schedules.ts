@@ -696,7 +696,10 @@ async function getSemesterContext(semesterId: string) {
   return row ?? null;
 }
 
-async function validateScheduleReferences(input: ScheduleInput) {
+async function validateScheduleReferences(
+  input: ScheduleInput,
+  excludeScheduleId?: string,
+) {
   const semester = await getSemesterContext(input.semesterId);
   if (!semester) throw new NotFoundError("Semester tidak ditemukan.");
 
@@ -832,6 +835,9 @@ async function validateScheduleReferences(input: ScheduleInput) {
         gte(schedules.periodEnd, input.periodStart),
         eq(schedules.isActive, true),
         isNull(schedules.deletedAt),
+        excludeScheduleId
+          ? ne(schedules.id, excludeScheduleId)
+          : undefined,
       ),
     );
 
@@ -885,7 +891,7 @@ export async function updateSchedule(
 ) {
   const existing = await getScheduleById(id);
   if (!existing) throw new NotFoundError("Jadwal tidak ditemukan.");
-  await validateScheduleReferences(input);
+  await validateScheduleReferences(input, id);
   const db = getDbPool();
   return db.transaction(async (tx) => {
     const [row] = await tx

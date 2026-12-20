@@ -766,16 +766,29 @@ export async function createScheduleRun(
           `${item.classLabel} · ${item.subjectName} (${item.teacherName})`,
       )
       .join(", ");
-    const solverNote =
-      result.solver && result.solver.status !== "HEURISTIC"
-        ? ` Solver: ${result.solver.status}${
-            typeof result.solver.wallTimeSeconds === "number"
-              ? ` (${result.solver.wallTimeSeconds.toFixed(1)}s)`
-              : ""
-          }.`
+    const solver = result.solver;
+    const statusLabel = solver?.status ?? "HEURISTIC";
+    const wallTime =
+      typeof solver?.wallTimeSeconds === "number"
+        ? ` (${solver.wallTimeSeconds.toFixed(1)}s)`
         : "";
+    let reason =
+      "Periksa bentrok guru, konfigurasi sesi, atau beban guru.";
+    if (solver?.status === "INFEASIBLE") {
+      reason =
+        solver.message ??
+        "Solver menilai konfigurasi tidak feasible dengan aturan saat ini.";
+    } else if (solver?.status === "UNKNOWN") {
+      reason =
+        solver.message ??
+        `Solver melewati batas waktu ${input.timeLimitSeconds} detik sebelum menemukan jadwal penuh. Coba naikkan batas waktu solver.`;
+    } else if (solver?.status === "ERROR") {
+      reason = solver.message ?? "Solver CP-SAT gagal dijalankan.";
+    } else if (solver?.message) {
+      reason = solver.message;
+    }
     throw new ValidationError(
-      `Generate dibatalkan karena masih ada ${result.stats.unscheduledPeriods} JP yang tidak dapat ditempatkan: ${samples}. Periksa bentrok guru, JP per pertemuan, atau beban guru.${solverNote}`,
+      `Generate dibatalkan karena masih ada ${result.stats.unscheduledPeriods} JP yang tidak dapat ditempatkan: ${samples}. Status solver: ${statusLabel}${wallTime}. ${reason}`,
     );
   }
 

@@ -296,7 +296,8 @@ export default async function GenerateSchedulePage({
                 Buat Pratinjau
               </CardTitle>
               <CardDescription>
-                Generator memakai algoritma greedy dengan randomized restart.
+                Generator memakai algoritma greedy dengan randomized restart dan
+                fallback CP-SAT. Sesi guru diusahakan tersebar ke hari berbeda.
                 Hasil berupa draft yang dapat diperiksa sebelum diterapkan.
               </CardDescription>
             </CardHeader>

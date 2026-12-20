@@ -4,6 +4,7 @@ import {
   CpSat,
   setCloudNoticeEnabled,
   sum,
+  weightedSum,
   type CpResult,
 } from "or-tools-wasm/cp-sat";
 
@@ -178,6 +179,13 @@ export async function solveWithCpSat(
     size: number;
   };
 
+  type StrictAssignment = {
+    assignment: GeneratorAssignment;
+    sessions: StartEntry[][];
+  };
+
+  const strictAssignments: StrictAssignment[] = [];
+
   for (const assignment of input.assignments) {
     if (!isStrictAssignment(assignment)) continue;
     const demand = Math.max(
@@ -197,6 +205,7 @@ export async function solveWithCpSat(
     if (remaining > 0) sizes.push(remaining);
     const assignmentEntries = byAssignment.get(assignment.id) ?? [];
     const allStarts: StartEntry[] = [];
+    const sessionStartsList: StartEntry[][] = [];
 
     for (let sessionIndex = 0; sessionIndex < sizes.length; sessionIndex += 1) {
       const size = sizes[sessionIndex];
@@ -240,21 +249,12 @@ export async function solveWithCpSat(
           );
           if (x) model.addImplication(startEntry.variable, x);
         }
-        const before = xLookup.get(
-          `${assignment.id}:${startEntry.dayOfWeek}:${
-            startEntry.period - 1
-          }`,
-        );
-        const after = xLookup.get(
-          `${assignment.id}:${startEntry.dayOfWeek}:${
-            startEntry.period + size
-          }`,
-        );
-        if (before) model.addAtMostOne([startEntry.variable, before]);
-        if (after) model.addAtMostOne([startEntry.variable, after]);
       }
+      sessionStartsList.push(starts);
       allStarts.push(...starts);
     }
+
+    strictAssignments.push({ assignment, sessions: sessionStartsList });
 
     for (const entry of assignmentEntries) {
       const covering = allStarts
@@ -271,6 +271,69 @@ export async function solveWithCpSat(
         model.addEquality(entry.variable, sum(covering));
       }
     }
+  }
+
+  // Preferensi lunak: sesi dari assignment yang sama diutamakan beda hari,
+  // dan bila terpaksa satu hari diutamakan tidak bersambung langsung.
+  const penaltyVars: BoolVar[] = [];
+  const penaltyWeights: number[] = [];
+  const SAME_DAY_SESSION_PENALTY = 1000;
+  const ADJACENT_SESSION_PENALTY = 50;
+
+  for (const { assignment, sessions } of strictAssignments) {
+    for (let first = 0; first < sessions.length; first += 1) {
+      for (let second = first + 1; second < sessions.length; second += 1) {
+        for (const dayOfWeek of dayPeriods.keys()) {
+          const firstStarts = sessions[first]
+            .filter((entry) => entry.dayOfWeek === dayOfWeek)
+            .map((entry) => entry.variable);
+          const secondStarts = sessions[second]
+            .filter((entry) => entry.dayOfWeek === dayOfWeek)
+            .map((entry) => entry.variable);
+          if (firstStarts.length === 0 || secondStarts.length === 0) continue;
+          const penalty = model.newBoolVar(
+            `same_day_${assignment.id}_${first}_${second}_${dayOfWeek}`,
+          );
+          const vars = [penalty, ...firstStarts, ...secondStarts];
+          const coeffs = [
+            1,
+            ...firstStarts.map(() => -1),
+            ...secondStarts.map(() => -1),
+          ];
+          model.addLinearConstraint(weightedSum(vars, coeffs), -1, 1);
+          penaltyVars.push(penalty);
+          penaltyWeights.push(SAME_DAY_SESSION_PENALTY);
+        }
+      }
+    }
+
+    for (const session of sessions) {
+      for (const startEntry of session) {
+        const after = xLookup.get(
+          `${assignment.id}:${startEntry.dayOfWeek}:${
+            startEntry.period + startEntry.size
+          }`,
+        );
+        if (!after) continue;
+        const penalty = model.newBoolVar(
+          `adjacent_${assignment.id}_${startEntry.dayOfWeek}_${startEntry.period}_${startEntry.size}`,
+        );
+        model.addLinearConstraint(
+          weightedSum(
+            [penalty, startEntry.variable, after],
+            [1, -1, -1],
+          ),
+          -1,
+          1,
+        );
+        penaltyVars.push(penalty);
+        penaltyWeights.push(ADJACENT_SESSION_PENALTY);
+      }
+    }
+  }
+
+  if (penaltyVars.length > 0) {
+    model.minimize(weightedSum(penaltyVars, penaltyWeights));
   }
 
   const requiredSlots: RequiredSlot[] = [];
@@ -405,9 +468,9 @@ export async function solveWithCpSat(
       wallTimeSeconds,
       message:
         mappedStatus === "INFEASIBLE"
-          ? "Konfigurasi tidak feasible: bentrok guru atau blok pertemuan tidak muat."
+          ? "Konfigurasi tidak feasible: tidak ada penempatan yang memenuhi seluruh hard constraint (bentrok guru/kelas atau blok sesi tidak muat)."
           : mappedStatus === "UNKNOWN"
-            ? `Solver melewati batas waktu ${timeLimit} detik sebelum menemukan solusi penuh.`
+            ? `Solver melewati batas waktu ${timeLimit} detik sebelum menemukan solusi penuh. Coba naikkan batas waktu solver.`
             : "Solver tidak mengembalikan solusi yang valid.",
     };
   }

@@ -410,7 +410,7 @@ UNIQUE `(class_id, subject_id)`; index `(subject_id)`. Berlaku per kelas pada ta
 | `created_at`, `updated_at` | timestamptz | NOT NULL DEFAULT now() |
 
 UNIQUE `(class_subject_id, teacher_id)`; index `(teacher_id)`.
-Invariant aplikasi: `SUM(teaching_assignments.weekly_periods) = class_subjects.weekly_periods`; guru wajib terpetakan di `teacher_subjects`; jika `session_sizes` diisi, setiap elemen 1–40 dan `SUM(session_sizes) = teaching_assignments.weekly_periods`. Generator **wajib** menempatkan tiap elemen sebagai blok utuh yang tidak dipecah (mis. `{4,2}` = sesi 4 JP lalu 2 JP). Bila NULL, generator memakai `maxConsecutive` dari opsi generate dan boleh memecah JP menjadi blok lebih kecil.
+Invariant aplikasi: `SUM(teaching_assignments.weekly_periods) = class_subjects.weekly_periods`; guru wajib terpetakan di `teacher_subjects`; jika `session_sizes` diisi, setiap elemen 1–40 dan `SUM(session_sizes) = teaching_assignments.weekly_periods`. Generator **wajib** menempatkan tiap elemen sebagai blok utuh berurutan yang tidak dipecah (mis. `{4,2}` = sesi 4 JP dan sesi 2 JP; masing-masing berurutan dalam satu hari). Beda sesi diutamakan berada di hari berbeda dan tidak bersambung langsung sebagai preferensi lunak, bukan hard constraint. Bila NULL, generator memakai `maxConsecutive` dari opsi generate dan boleh memecah JP menjadi blok lebih kecil.
 
 ### 4.22 `schedule_runs` — draft generator
 

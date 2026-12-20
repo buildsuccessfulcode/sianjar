@@ -190,6 +190,7 @@ function runAttempt(
     start: number,
     end: number,
   ) {
+    if (hasSessionList(assignment)) return true;
     const set = subjectSet(assignment, day);
     const members = (period: number) =>
       (period >= start && period <= end) || set.has(period);
@@ -211,8 +212,14 @@ function runAttempt(
     const sameDay = set.size;
     const gap = gapPenalty(tSet);
     const load = classDayLoad.get(`${assignment.classId}:${day}`) ?? 0;
+    const strict = hasSessionList(assignment);
     let cost = sameDay * 8 + gap * 3 + load * 0.75 + random() * 1.5;
-    if (set.has(start - 1) || set.has(end + 1)) cost -= 2;
+    if (strict) {
+      if (sameDay > 0) cost += 1000;
+      if (set.has(start - 1) || set.has(end + 1)) cost += 50;
+    } else if (set.has(start - 1) || set.has(end + 1)) {
+      cost -= 2;
+    }
     if (tSet.has(start - 1) || tSet.has(end + 1)) cost -= 1;
     return cost;
   }
@@ -641,6 +648,13 @@ export async function generateSchedule(
     };
   }
 
+  const requiredPeriods = input.assignments.reduce(
+    (total, assignment) =>
+      total +
+      Math.max(0, assignment.weeklyPeriods - assignment.existingPeriods),
+    0,
+  );
+
   try {
     const { solveWithCpSat } = await import("./cp-sat");
     const outcome = await solveWithCpSat(
@@ -653,12 +667,6 @@ export async function generateSchedule(
 
     if (full) {
       const schedules = toBlocks(outcome.placements);
-      const requiredPeriods = input.assignments.reduce(
-        (total, assignment) =>
-          total +
-          Math.max(0, assignment.weeklyPeriods - assignment.existingPeriods),
-        0,
-      );
       const placedPeriods = outcome.placements.length;
       if (placedPeriods === requiredPeriods) {
         const classes = new Set(
@@ -686,12 +694,56 @@ export async function generateSchedule(
       }
     }
 
+    let solverMessage = outcome.message;
+    const hasStrictSessions = input.assignments.some((assignment) =>
+      hasSessionList(assignment),
+    );
+    const genericInfeasible =
+      !outcome.message || outcome.message.startsWith("Konfigurasi tidak feasible");
+    if (
+      outcome.status === "INFEASIBLE" &&
+      hasStrictSessions &&
+      genericInfeasible
+    ) {
+      try {
+        const relaxedInput: GeneratorInput = {
+          ...input,
+          assignments: input.assignments.map((assignment) => ({
+            ...assignment,
+            sessionSizes: null,
+          })),
+          timeLimitSeconds: Math.min(input.timeLimitSeconds ?? 20, 10),
+        };
+        const relaxed = await solveWithCpSat(
+          relaxedInput,
+          buildHintPlacements(input, heuristic.schedules),
+        );
+        const relaxedFull =
+          (relaxed.status === "OPTIMAL" || relaxed.status === "FEASIBLE") &&
+          relaxed.placements.length === requiredPeriods;
+        if (relaxedFull) {
+          solverMessage =
+            "Konfigurasi dasar dapat dijadwalkan jika sesi dipecah fleksibel; penyebab tidak feasible adalah aturan blok sesi (session_sizes).";
+        } else if (relaxed.status === "INFEASIBLE") {
+          solverMessage =
+            "Konfigurasi dasar tetap tidak feasible meski sesi dibuat fleksibel; periksa beban guru, guru–mapel, atau bentrok jadwal.";
+        } else if (relaxed.status === "UNKNOWN") {
+          solverMessage =
+            "Pemeriksaan relaksasi sesi melewati batas waktu; coba naikkan batas waktu solver.";
+        } else if (relaxed.message) {
+          solverMessage = relaxed.message;
+        }
+      } catch {
+        // Diagnostik relaksasi bersifat opsional.
+      }
+    }
+
     return {
       ...heuristic,
       solver: {
         status: outcome.status,
         wallTimeSeconds: outcome.wallTimeSeconds,
-        message: outcome.message,
+        message: solverMessage,
       },
     };
   } catch (error) {
