@@ -84,6 +84,39 @@ export const scheduleSchema = z
     path: ["periodEnd"],
   });
 
+const scheduleBatchFieldsSchema = z.object({
+  teacherId: uuidSchema,
+  subjectId: uuidSchema,
+  classId: uuidSchema,
+  dayOfWeek: z.coerce.number().int().min(1).max(7),
+  periodStart: z.coerce.number().int().min(1).max(20),
+  periodEnd: z.coerce.number().int().min(1).max(20),
+  room: optionalText,
+});
+
+export const scheduleBatchSchema = z.object({
+  semesterId: uuidSchema,
+  operations: z.object({
+    create: z
+      .array(
+        scheduleBatchFieldsSchema.extend({
+          tempId: z.string().trim().min(1).max(120),
+        }),
+      )
+      .max(500),
+    update: z
+      .array(
+        scheduleBatchFieldsSchema.extend({
+          id: uuidSchema,
+        }),
+      )
+      .max(500),
+    delete: z.array(z.object({ id: uuidSchema })).max(500),
+  }),
+});
+
+export type ScheduleBatchInput = z.infer<typeof scheduleBatchSchema>;
+
 export const journalDetailSchema = z.object({
   date: dateString,
   material: z.string().trim().min(1, "Materi wajib diisi"),

@@ -263,6 +263,24 @@ Kalender Mingguan · Ganjil 2026/2027
 - Tab hari dapat digeser: `Sen · Sel · Rab · Kam · Jum · Sab`, masing-masing menampilkan jumlah jadwal.
 - Satu hari ditampilkan sebagai baris yang sama dengan desktop, dapat digeser horizontal.
 
+**Editor Jadwal Interaktif (Admin/Waka)**
+
+- Menggantikan tabel daftar sebagai jalur edit utama. Tabel **Daftar Jadwal** tetap tersedia sebagai daftar audit.
+- Layout workspace: toolbar semester + toggle **Per Kelas / Per Guru**, Undo/Redo, indikator perubahan belum disimpan, Batalkan, dan **Simpan Perubahan**; sidebar daftar kelas (coverage %, slot kosong) atau daftar guru (total JP, overload); grid mingguan interaktif; panel inspector kanan.
+- Metrik ringkas live: JP terjadwal, kapasitas, coverage %, jumlah guru overload, dan jumlah temuan.
+- **Pindah**: klik blok → Pindah → klik slot kosong tujuan; slot valid disorot hijau, konflik ditolak dengan alasan. Drag-and-drop blok ke slot kosong juga didukung di desktop.
+- **Tukar**: pilih blok A → Tukar → klik blok B dengan durasi JP sama; kedua sisi divalidasi atomik. Durasi berbeda diarahkan ke Pindah/Ubah JP.
+- **Edit JP**: inspector mengubah mapel/guru/kelas/hari/jam mulai/durasi JP/ruang dengan validasi langsung. Blok dapat **dipecah** pada titik JP tertentu dan **digabung** dengan blok bersebelahan dari mapel/guru/kelas yang sama; blok dapat dihapus.
+- **Tambah**: klik slot kosong membuka form tambah di inspector dengan hari/jam/kelas terisi otomatis.
+- Perubahan ditahan sebagai draft lokal (staged) dengan Undo/Redo dan peringatan perubahan belum disimpan; semua operasi disimpan sekaligus dalam satu transaksi server (create/update/delete + audit per jadwal) dan divalidasi ulang untuk bentrok guru/kelas, hari aktif, jam tersedia, serta mapping guru–mapel.
+- Panel **Perlu Perhatian** menghitung live: bentrok guru/kelas, slot kosong per kelas, guru melebihi kapasitas minggu, JP target per assignment, ketidaksesuaian pola sesi Global/Override vs pola aktual, dan jadwal di luar pembagian kurikulum. Klik temuan memfokuskan kelas/guru terkait.
+- Setelah commit draft dari `/jadwal/generate`, pengguna diarahkan ke `/jadwal?semesterId=...` untuk langsung melakukan edit lanjutan.
+
+**Kosongkan jadwal semester (Admin/Waka)**
+
+- Tombol **Kosongkan Jadwal** di header `/jadwal` (muncul jika semester terpilih memiliki jadwal aktif) membuka konfirmasi dan menghapus seluruh jadwal aktif semester tersebut sekaligus (soft delete) agar dapat digenerate ulang.
+- Operasi ditolak seluruhnya jika ada jadwal yang sudah memiliki jurnal; pesan menjelaskan jumlah jadwal ber-jurnal. Audit `schedule.delete_all` dicatat.
+
 **Salin jadwal dan jam (Admin/Waka)**
 
 - Tombol **Salin Jadwal** di header `/jadwal` membuka modal.
@@ -285,9 +303,10 @@ Kalender Mingguan · Ganjil 2026/2027
 
 - Filter tahun ajaran dan kelas.
 - Kartu ringkasan: total JP kelas, kapasitas minggu, sisa kapasitas.
-- Tabel mapel: nama mapel, JP/minggu, daftar guru + JP + daftar sesi (mis. `6 JP (4+2)`), status cocok/tidak.
-- Modal **Tambah Mapel** bersifat massal: cari mapel, centang beberapa mapel sekaligus, atur JP per baris (isian cepat berlaku untuk semua mapel terpilih), lalu simpan. Mapel yang sudah ada di kelas dilewati otomatis. Pembagian sesi per guru diatur setelah mapel ditambahkan.
-- Modal **Ubah JP & Guru** menampilkan input JP mapel, lalu tiap guru memiliki input JP/minggu dan input sesi (mis. `4,2`); total JP guru harus sama dengan JP mapel dan total sesi harus sama dengan JP guru, sehingga JP dapat diturunkan asalkan pembagian guru ikut disesuaikan dalam satu simpan. Sesi kosong berarti pembagian otomatis. Bila belum ada guru terpetakan dan belum ada pembagian guru, JP mapel dapat diubah tanpa pembagian guru.
+- Tabel mapel: nama mapel, JP/minggu, daftar guru + JP + sumber pola sesi (override manual, opsi global, atau fleksibel), status cocok/tidak.
+- Kartu **Pola Sesi Global** (`#pola-sesi`): daftar dikelompokkan per JP guru (mis. satu baris 6 JP berisi `3+3`, `4+2`, `2+2+2` sesuai urutan prioritas dari kiri). Modal tambah/ubah mengisi JP sekali dan menerima banyak pola sekaligus melalui textarea satu pola per baris; urutan baris menjadi `sort_order` preferensi. Modal ubah mengganti seluruh opsi untuk JP tersebut secara atomik, dan hapus menghapus semua opsi JP. Total ukuran sesi tiap pola wajib sama dengan JP guru. Jika JP belum punya pola, generator fallback fleksibel.
+- Modal **Tambah Mapel** bersifat massal: cari mapel, centang beberapa mapel sekaligus, atur JP per baris (isian cepat berlaku untuk semua mapel terpilih), lalu simpan. Mapel yang sudah ada di kelas dilewati otomatis. Pola sesi diatur setelah mapel ditambahkan.
+- Modal **Ubah JP & Guru** menampilkan input JP mapel, lalu tiap guru memiliki input JP/minggu dan input sesi opsional (mis. `4,2`) untuk override; total JP guru harus sama dengan JP mapel dan total override harus sama dengan JP guru, sehingga JP dapat diturunkan asalkan pembagian guru ikut disesuaikan dalam satu simpan. Sesi kosong berarti mengikuti Pola Sesi Global sesuai JP guru; bila JP belum punya pola global, jadwal dibuat fleksibel. Bila belum ada guru terpetakan dan belum ada pembagian guru, JP mapel dapat diubah tanpa pembagian guru.
 - Modal **Import Excel** mengunggah template `.xlsx` berisi kolom Kelas, Kode Mapel, Nama Mapel, dan JP per Minggu untuk semua kelas pada tahun ajaran terpilih; tersedia tautan unduh template. Baris kelas+mapel yang sama dijumlahkan, mapel baru tidak dibuat otomatis, dan import dibatalkan seluruhnya bila ada baris tidak valid. Pembagian sesi per guru diatur setelah import.
 - Aksi **Hapus** menghapus mapel dari kelas terpilih beserta pembagian gurunya.
 - Peringatan bila total JP kelas tidak sama dengan kapasitas semester (kurang atau melebihi) yang diturunkan dari slot `LESSON` di `/jadwal/jam`.
@@ -299,9 +318,9 @@ Kalender Mingguan · Ganjil 2026/2027
 - Tabel **Total JP Kelas vs Kapasitas /jadwal/jam**: per kelas menampilkan JP terbagi, kapasitas, dan status **Penuh / Kurang X JP / Kelebihan X JP**.
 - Bila kapasitas minggu 0 JP (jam belum diatur), readiness menampilkan error dengan tautan **Atur / salin jam pelajaran** ke `/jadwal/jam`.
 - Bila total JP kelas kurang dari kapasitas, readiness menampilkan error dengan tautan **Atur JP di Kurikulum Kelas** ke `/kurikulum`; generate ditolak sampai total JP sama dengan kapasitas.
-- Form opsi: batas JP berurutan (default 2, dipakai sebagai fallback untuk guru tanpa daftar sesi), jumlah percobaan heuristik (default 24), dan batas waktu solver CP-SAT (default 20 detik, hanya dipakai bila hasil cepat masih menyisakan slot kosong).
-- Tombol **Buat Pratinjau** menghasilkan draft; nonaktif selama readiness masih memiliki error (mis. total JP kelas belum sama dengan kapasitas atau beban guru kurang). Bila heuristik dan CP-SAT tidak dapat mengisi seluruh slot, generate ditolak, tidak menyimpan draft, dan menampilkan status solver (`INFEASIBLE`/`UNKNOWN`/`ERROR`) beserta alasan spesifik; untuk `INFEASIBLE` dengan sesi strict, sistem menampilkan hasil diagnosa relaksasi sesi.
-- Pratinjau menampilkan statistik, status solver (`HEURISTIC`/`OPTIMAL`/`FEASIBLE`), dan kartu blok jadwal per kelas lalu per hari (semua kelas terbuka). Tiap hari menampilkan `X/Y JP` sesuai jumlah slot `LESSON` hari itu; draft lama yang belum penuh tetap menampilkan daftar **Jam kosong**.
+- Form opsi: batas JP berurutan (default 2, dipakai sebagai fallback untuk guru tanpa pola sesi), jumlah percobaan heuristik (default 24), dan batas waktu solver CP-SAT (default 20 detik, hanya dipakai bila hasil cepat masih menyisakan slot kosong).
+- Tombol **Buat Pratinjau** menghasilkan draft; nonaktif selama readiness masih memiliki error (mis. total JP kelas belum sama dengan kapasitas atau beban guru kurang). Bila heuristik dan CP-SAT tidak dapat mengisi seluruh slot, generate ditolak, tidak menyimpan draft, dan menampilkan status solver (`INFEASIBLE`/`UNKNOWN`/`ERROR`) beserta alasan spesifik; untuk `INFEASIBLE` dengan sesi strict, sistem menampilkan hasil diagnosa relaksasi sesi. Pesan kegagalan terakhir disimpan per semester dan ditampilkan sebagai alert **Error terakhir generate** (pesan, waktu, user, opsi) di halaman `/jadwal/generate` sampai generate berikutnya berhasil, sehingga tetap dapat dibaca setelah toast hilang.
+- Pratinjau menampilkan statistik, status solver (`HEURISTIC`/`OPTIMAL`/`FEASIBLE`), **Analitik Pola Sesi Terpilih**, dan kartu blok jadwal per kelas lalu per hari (semua kelas terbuka). Analitik pola memuat metrik ringkas (assignment, total JP, total pertemuan, rata-rata JP/sesi, sumber Global/Override), distribusi frekuensi tiap pola, tabel ringkasan per kelas (mapel, JP, sesi, pola dominan, override), serta detail per kelas yang dapat dibuka untuk melihat mapel, guru, JP, pola, jumlah sesi, dan sumber pola. Tiap hari menampilkan `X/Y JP` sesuai jumlah slot `LESSON` hari itu; draft lama yang belum penuh tetap menampilkan daftar **Jam kosong**.
 - Tombol **Commit ke Jadwal** hanya tampil untuk draft dengan coverage penuh; draft yang masih memiliki slot kosong menampilkan peringatan dan tombol commit dinonaktifkan. Tombol **Batalkan** selalu tersedia.
 - Riwayat run per semester dengan status dan tautan lihat; run `DRAFT`/`CANCELLED` dapat dihapus, run `COMMITTED` tidak menampilkan aksi hapus.
 

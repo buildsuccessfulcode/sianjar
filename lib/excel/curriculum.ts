@@ -343,7 +343,7 @@ export async function buildCurriculumImportTemplate({
       `7. Maksimal ${MAX_CURRICULUM_IMPORT_ROWS} baris dan ukuran file maksimal 5 MB.`,
     ],
     [
-      "8. Pembagian sesi per guru (mis. 4,2) diatur setelah import melalui menu Kurikulum Kelas.",
+      "8. Pola Sesi Global per JP guru (mis. 4,2 / 3,3) dan override sesi per guru diatur setelah import melalui menu Kurikulum Kelas.",
     ],
   ]);
   guide.getRow(1).font = { bold: true, size: 14 };

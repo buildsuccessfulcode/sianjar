@@ -7,6 +7,7 @@ import {
   classes,
   classSubjects,
   departments,
+  scheduleGenerationErrors,
   scheduleRuns,
   schedules,
   semesterDays,
@@ -18,6 +19,7 @@ import {
   users,
 } from "@/db/schema";
 import { DAY_NAMES } from "@/db/schema/enums";
+import { listSessionPatternsByWeeklyPeriods } from "@/data-access/session-patterns";
 import { writeAudit } from "@/lib/audit";
 import { getDb, getDbPool } from "@/lib/db";
 import {
@@ -26,6 +28,11 @@ import {
   ValidationError,
 } from "@/lib/errors";
 import { generateSchedule } from "@/lib/schedule-generator/engine";
+import {
+  formatPattern,
+  maxRunPerDay,
+  patternFitsDistinctDays,
+} from "@/lib/schedule-generator/patterns";
 import type {
   GeneratorAssignment,
   GeneratorBusy,
@@ -39,7 +46,11 @@ import { classLabel } from "@/lib/utils";
 
 export type ReadinessWarning = {
   level: "error" | "warning";
-  code?: "NO_CAPACITY" | "DAY_NO_LESSON" | "CLASS_NOT_FULL";
+  code?:
+    | "NO_CAPACITY"
+    | "DAY_NO_LESSON"
+    | "CLASS_NOT_FULL"
+    | "NO_SESSION_PATTERN";
   message: string;
 };
 
@@ -93,6 +104,19 @@ export type ScheduleRunRow = {
   periodEnd: number;
 };
 
+export type ScheduleRunPatternRow = {
+  assignmentId: string;
+  classId: string;
+  classLabel: string;
+  subjectId: string;
+  subjectName: string;
+  teacherId: string;
+  teacherName: string;
+  weeklyPeriods: number;
+  sizes: number[];
+  source: "override" | "global";
+};
+
 export type ScheduleRunPayload = {
   options: {
     maxConsecutive: number;
@@ -102,6 +126,7 @@ export type ScheduleRunPayload = {
   };
   rows: ScheduleRunRow[];
   skippedClasses?: { classId: string; label: string; reason: string }[];
+  selectedPatterns?: ScheduleRunPatternRow[];
   unscheduled: GeneratorUnscheduled[];
   stats: GeneratorStats;
   solver?: GeneratorSolverInfo;
@@ -153,6 +178,7 @@ type GenerationData = {
     periodEnd: number;
   }[];
   mappedTeacherSubjects: Set<string>;
+  sessionPatternsByWeeklyPeriods: Map<number, number[][]>;
 };
 
 async function loadGenerationData(semesterId: string): Promise<GenerationData> {
@@ -177,8 +203,14 @@ async function loadGenerationData(semesterId: string): Promise<GenerationData> {
     .limit(1);
   if (!semester) throw new NotFoundError("Semester tidak ditemukan.");
 
-  const [dayRows, slotRows, classRows, classSubjectRows, scheduleRows] =
-    await Promise.all([
+  const [
+    dayRows,
+    slotRows,
+    classRows,
+    classSubjectRows,
+    scheduleRows,
+    sessionPatternsByWeeklyPeriods,
+  ] = await Promise.all([
       getDb()
         .select({
           dayOfWeek: semesterDays.dayOfWeek,
@@ -257,6 +289,7 @@ async function loadGenerationData(semesterId: string): Promise<GenerationData> {
             isNull(schedules.deletedAt),
           ),
         ),
+      listSessionPatternsByWeeklyPeriods(),
     ]);
 
   const normalizedClassSubjects = classSubjectRows.map((row) => ({
@@ -364,20 +397,8 @@ async function loadGenerationData(semesterId: string): Promise<GenerationData> {
     mappedTeacherSubjects: new Set(
       mappingRows.map((row) => `${row.teacherId}:${row.subjectId}`),
     ),
+    sessionPatternsByWeeklyPeriods,
   };
-}
-
-function longestConsecutiveRun(periods: number[]) {
-  const sorted = [...new Set(periods)].sort((a, b) => a - b);
-  let best = 0;
-  let current = 0;
-  let previous: number | null = null;
-  for (const period of sorted) {
-    current = previous !== null && period === previous + 1 ? current + 1 : 1;
-    if (current > best) best = current;
-    previous = period;
-  }
-  return best;
 }
 
 function buildReadiness(data: GenerationData): GenerationReadiness {
@@ -549,33 +570,64 @@ function buildReadiness(data: GenerationData): GenerationReadiness {
     }
   }
 
-  const maxConsecutive = data.activeDays.reduce(
-    (max, day) => Math.max(max, longestConsecutiveRun(day.lessonPeriods)),
-    0,
+  const dayRuns = maxRunPerDay(
+    data.activeDays.map((day) => ({ periods: day.lessonPeriods })),
   );
+  const flexibleFallbackJps = new Set<number>();
   for (const assignment of data.assignmentRows) {
     if (lockedClassIds.has(assignment.classId)) continue;
-    if (!assignment.sessionSizes || assignment.sessionSizes.length === 0) {
+    const override =
+      assignment.sessionSizes && assignment.sessionSizes.length > 0
+        ? assignment.sessionSizes
+        : null;
+
+    if (override) {
+      const sessionTotal = override.reduce((total, size) => total + size, 0);
+      if (sessionTotal !== assignment.weeklyPeriods) {
+        warnings.push({
+          level: "error",
+          message: `${assignment.classLabel} · ${assignment.subjectName}: Guru ${assignment.teacherName} memiliki total sesi ${sessionTotal} JP, tidak sama dengan JP guru ${assignment.weeklyPeriods} JP. Perbaiki override sesi di Kurikulum Kelas.`,
+        });
+        continue;
+      }
+      if (!patternFitsDistinctDays(override, dayRuns)) {
+        warnings.push({
+          level: "error",
+          message: `${assignment.classLabel} · ${assignment.subjectName}: Guru ${assignment.teacherName} memiliki override sesi (${formatPattern(override)}), tetapi tidak cukup hari berbeda dengan jam berurutan yang memadai. Atur susunan jam atau ubah override sesi.`,
+        });
+      }
       continue;
     }
-    const sessionTotal = assignment.sessionSizes.reduce(
-      (total, size) => total + size,
-      0,
+
+    const patternOptions =
+      data.sessionPatternsByWeeklyPeriods.get(assignment.weeklyPeriods) ?? [];
+    if (patternOptions.length === 0) {
+      flexibleFallbackJps.add(assignment.weeklyPeriods);
+      continue;
+    }
+    const feasibleOptions = patternOptions.filter(
+      (sizes) =>
+        sizes.reduce((total, size) => total + size, 0) ===
+          assignment.weeklyPeriods &&
+        patternFitsDistinctDays(sizes, dayRuns),
     );
-    if (sessionTotal !== assignment.weeklyPeriods) {
+    if (feasibleOptions.length === 0) {
       warnings.push({
         level: "error",
-        message: `${assignment.classLabel} · ${assignment.subjectName}: Guru ${assignment.teacherName} memiliki total sesi ${sessionTotal} JP, tidak sama dengan JP guru ${assignment.weeklyPeriods} JP. Perbaiki pembagian sesi di Kurikulum Kelas.`,
-      });
-      continue;
-    }
-    const largestSession = Math.max(...assignment.sessionSizes);
-    if (maxConsecutive < largestSession) {
-      warnings.push({
-        level: "error",
-        message: `${assignment.classLabel} · ${assignment.subjectName}: Guru ${assignment.teacherName} memiliki sesi ${largestSession} JP, tetapi tidak ada hari dengan ${largestSession} jam pelajaran berurutan. Atur susunan jam atau ubah pembagian sesi.`,
+        message: `${assignment.classLabel} · ${assignment.subjectName}: Guru ${assignment.teacherName} memiliki opsi pola sesi ${patternOptions
+          .map((sizes) => `(${formatPattern(sizes)})`)
+          .join(", ")}, tetapi tidak ada pola yang muat di hari berbeda dengan jam berurutan yang memadai. Atur Pola Sesi Global, override, atau susunan jam di Kurikulum Kelas.`,
       });
     }
+  }
+  if (flexibleFallbackJps.size > 0) {
+    warnings.push({
+      level: "warning",
+      code: "NO_SESSION_PATTERN",
+      message: `Belum ada Pola Sesi Global untuk ${[...flexibleFallbackJps]
+        .sort((a, b) => a - b)
+        .join(", ")} JP; assignment terkait dijadwalkan fleksibel. Atur pola di bagian Pola Sesi Global pada menu Kurikulum Kelas.`,
+    });
   }
 
   return {
@@ -700,7 +752,10 @@ export async function createScheduleRun(
       teacherId: row.teacherId,
       teacherName: row.teacherName,
       weeklyPeriods: row.weeklyPeriods,
-      sessionSizes: row.sessionSizes,
+      sessionPatterns:
+        row.sessionSizes && row.sessionSizes.length > 0
+          ? [row.sessionSizes]
+          : (data.sessionPatternsByWeeklyPeriods.get(row.weeklyPeriods) ?? []),
       existingPeriods:
         existingCounts.get(
           `${row.classId}:${row.subjectId}:${row.teacherId}`,
@@ -812,6 +867,31 @@ export async function createScheduleRun(
     periodEnd: row.periodEnd,
   }));
 
+  const assignmentById = new Map(
+    data.assignmentRows.map((row) => [row.id, row]),
+  );
+  const selectedPatterns: ScheduleRunPatternRow[] = result.selectedPatterns
+    .map((selected) => {
+      const assignment = assignmentById.get(selected.assignmentId);
+      if (!assignment) return null;
+      return {
+        assignmentId: assignment.id,
+        classId: assignment.classId,
+        classLabel: assignment.classLabel,
+        subjectId: assignment.subjectId,
+        subjectName: assignment.subjectName,
+        teacherId: assignment.teacherId,
+        teacherName: assignment.teacherName,
+        weeklyPeriods: assignment.weeklyPeriods,
+        sizes: selected.sizes,
+        source:
+          assignment.sessionSizes && assignment.sessionSizes.length > 0
+            ? ("override" as const)
+            : ("global" as const),
+      };
+    })
+    .filter((row): row is ScheduleRunPatternRow => row !== null);
+
   const payload: ScheduleRunPayload = {
     options: {
       maxConsecutive: input.maxConsecutive,
@@ -827,6 +907,7 @@ export async function createScheduleRun(
         label: row.label,
         reason: "Sudah memiliki jadwal aktif.",
       })),
+    selectedPatterns,
     unscheduled: result.unscheduled,
     stats: result.stats,
     solver: result.solver,
@@ -834,21 +915,111 @@ export async function createScheduleRun(
   };
   const summary: ScheduleRunSummary = result.stats;
 
-  const [run] = await getDb()
-    .insert(scheduleRuns)
-    .values({
-      semesterId: input.semesterId,
-      status: "DRAFT",
-      createdBy: actorId,
-      payload,
-      summary,
-    })
-    .returning();
+  const run = await getDbPool().transaction(async (tx) => {
+    const [inserted] = await tx
+      .insert(scheduleRuns)
+      .values({
+        semesterId: input.semesterId,
+        status: "DRAFT",
+        createdBy: actorId,
+        payload,
+        summary,
+      })
+      .returning();
+    await tx
+      .delete(scheduleGenerationErrors)
+      .where(eq(scheduleGenerationErrors.semesterId, input.semesterId));
+    await writeAudit(tx, {
+      actorId,
+      action: "schedule.run.create",
+      entityType: "schedule_run",
+      entityId: inserted.id,
+      payload: {
+        semesterId: input.semesterId,
+        stats: summary,
+        solver: result.solver ?? null,
+        selectedPatterns,
+      },
+    });
+    return inserted;
+  });
 
   return {
     run,
     readiness,
     payload,
+  };
+}
+
+export type ScheduleGenerationErrorRow = {
+  semesterId: string;
+  message: string;
+  options: GenerateScheduleInput | null;
+  createdAt: string | Date;
+  updatedAt: string | Date;
+  createdByName: string;
+};
+
+export async function recordScheduleGenerationFailure(
+  input: {
+    semesterId: string;
+    message: string;
+    options: GenerateScheduleInput;
+  },
+  actorId: string,
+) {
+  const db = getDbPool();
+  await db.transaction(async (tx) => {
+    await tx
+      .insert(scheduleGenerationErrors)
+      .values({
+        semesterId: input.semesterId,
+        message: input.message,
+        options: input.options,
+        createdBy: actorId,
+        updatedAt: new Date(),
+      })
+      .onConflictDoUpdate({
+        target: scheduleGenerationErrors.semesterId,
+        set: {
+          message: input.message,
+          options: input.options,
+          createdBy: actorId,
+          updatedAt: new Date(),
+        },
+      });
+    await writeAudit(tx, {
+      actorId,
+      action: "schedule.run.failed",
+      entityType: "schedule_generation_error",
+      entityId: input.semesterId,
+      payload: {
+        semesterId: input.semesterId,
+        message: input.message,
+        options: input.options,
+      },
+    });
+  });
+}
+
+export async function getScheduleGenerationError(semesterId: string) {
+  const [row] = await getDb()
+    .select({
+      semesterId: scheduleGenerationErrors.semesterId,
+      message: scheduleGenerationErrors.message,
+      options: scheduleGenerationErrors.options,
+      createdAt: scheduleGenerationErrors.createdAt,
+      updatedAt: scheduleGenerationErrors.updatedAt,
+      createdByName: users.name,
+    })
+    .from(scheduleGenerationErrors)
+    .innerJoin(users, eq(scheduleGenerationErrors.createdBy, users.id))
+    .where(eq(scheduleGenerationErrors.semesterId, semesterId))
+    .limit(1);
+  if (!row) return null;
+  return {
+    ...row,
+    options: (row.options as GenerateScheduleInput | null) ?? null,
   };
 }
 

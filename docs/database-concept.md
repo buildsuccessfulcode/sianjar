@@ -396,7 +396,20 @@ PK `(semester_id, day_of_week)`. Setiap semester memiliki 7 baris; default aktif
 | `is_active` | boolean | NOT NULL DEFAULT true |
 | `created_at`, `updated_at` | timestamptz | NOT NULL DEFAULT now() |
 
-UNIQUE `(class_id, subject_id)`; index `(subject_id)`. Berlaku per kelas pada tahun ajaran dan dipakai kedua semester. JP mingguan dibagi ke guru melalui `teaching_assignments`; ukuran sesi diatur per guru, bukan per mapel.
+UNIQUE `(class_id, subject_id)`; index `(subject_id)`. Berlaku per kelas pada tahun ajaran dan dipakai kedua semester. JP mingguan dibagi ke guru melalui `teaching_assignments`; opsi ukuran sesi diatur global per JP guru melalui `session_patterns` (dengan override opsional per assignment).
+
+### 4.20b `session_patterns` — opsi pola sesi global per JP guru
+
+| Kolom | Tipe | Constraint |
+|---|---|---|
+| `id` | uuid | PK |
+| `weekly_periods` | smallint | NOT NULL, CHECK 1–40 |
+| `sizes` | smallint[] | NOT NULL; minimal 1 ukuran, maksimal 40 |
+| `sort_order` | smallint | NOT NULL DEFAULT 0; preferensi urutan coba |
+| `created_at`, `updated_at` | timestamptz | NOT NULL DEFAULT now() |
+
+UNIQUE `(weekly_periods, sizes)`; index `(weekly_periods)`.
+Invariant aplikasi: setiap elemen `sizes` 1–40, disimpan terurut menurun, dan `SUM(sizes) = weekly_periods`. Satu JP dapat memiliki beberapa opsi pola (mis. 6 JP → `4+2`, `3+3`, `2+2+2`). Generator memilih salah satu opsi yang feasible per assignment; total blok selalu sama dengan JP assignment. Jika JP tidak memiliki pola dan assignment tidak memiliki override, generator memakai fallback fleksibel (`maxConsecutive`). Migrasi awal mengisi katalog dari kombinasi unik `session_sizes` yang sudah ada lalu mengosongkan `teaching_assignments.session_sizes` agar assignment lama mengikuti mode otomatis.
 
 ### 4.21 `teaching_assignments` — pembagian JP ke guru
 
@@ -406,11 +419,11 @@ UNIQUE `(class_id, subject_id)`; index `(subject_id)`. Berlaku per kelas pada ta
 | `class_subject_id` | uuid | FK `class_subjects(id)` ON DELETE CASCADE |
 | `teacher_id` | uuid | FK `users(id)` RESTRICT |
 | `weekly_periods` | smallint | NOT NULL, CHECK 1–40 |
-| `session_sizes` | smallint[] | NULL; daftar ukuran sesi milik guru |
+| `session_sizes` | smallint[] | NULL; override manual ukuran sesi milik guru |
 | `created_at`, `updated_at` | timestamptz | NOT NULL DEFAULT now() |
 
 UNIQUE `(class_subject_id, teacher_id)`; index `(teacher_id)`.
-Invariant aplikasi: `SUM(teaching_assignments.weekly_periods) = class_subjects.weekly_periods`; guru wajib terpetakan di `teacher_subjects`; jika `session_sizes` diisi, setiap elemen 1–40 dan `SUM(session_sizes) = teaching_assignments.weekly_periods`. Generator **wajib** menempatkan tiap elemen sebagai blok utuh berurutan yang tidak dipecah (mis. `{4,2}` = sesi 4 JP dan sesi 2 JP; masing-masing berurutan dalam satu hari). Beda sesi diutamakan berada di hari berbeda dan tidak bersambung langsung sebagai preferensi lunak, bukan hard constraint. Bila NULL, generator memakai `maxConsecutive` dari opsi generate dan boleh memecah JP menjadi blok lebih kecil.
+Invariant aplikasi: `SUM(teaching_assignments.weekly_periods) = class_subjects.weekly_periods`; guru wajib terpetakan di `teacher_subjects`; jika override `session_sizes` diisi, setiap elemen 1–40 dan `SUM(session_sizes) = teaching_assignments.weekly_periods`. Jika `session_sizes` NULL, assignment memakai opsi `session_patterns` untuk `weekly_periods` tersebut; jika tidak ada opsi, generator fallback fleksibel. Generator **wajib** menempatkan tiap elemen pola/override sebagai blok utuh berurutan yang tidak dipecah (mis. `{4,2}` = sesi 4 JP dan sesi 2 JP; masing-masing berurutan dalam satu hari) dan tiap sesi assignment yang sama **wajib berada di hari berbeda** (maksimal satu sesi per hari). Pola feasible hanya jika jumlah sesi ≤ jumlah hari aktif dan setiap sesi muat dalam jam berurutan pada hari berbeda; jika tidak ada opsi feasible, readiness error dan generate ditolak.
 
 ### 4.22 `schedule_runs` — draft generator
 
@@ -426,6 +439,18 @@ Invariant aplikasi: `SUM(teaching_assignments.weekly_periods) = class_subjects.w
 | `created_at`, `updated_at` | timestamptz | NOT NULL DEFAULT now() |
 
 Index `(semester_id, status)`, `(created_at)`. Draft tidak mengubah `schedules` sampai commit. Commit memvalidasi ulang hari aktif, periode, konflik guru/kelas, dan mapping guru–mapel. Run berstatus `DRAFT`/`CANCELLED` boleh dihapus permanen (hard delete + audit `schedule.run.delete`); run `COMMITTED` dilindungi karena menjadi jejak penerapan jadwal.
+
+### 4.22b `schedule_generation_errors` — error terakhir generate per semester
+
+| Kolom | Tipe | Constraint |
+|---|---|---|
+| `semester_id` | uuid | PK, FK `semesters(id)` ON DELETE CASCADE |
+| `message` | text | NOT NULL |
+| `options` | jsonb | opsi generate terakhir (batas berurutan, restarts, time limit) |
+| `created_by` | uuid | FK `users(id)` |
+| `created_at`, `updated_at` | timestamptz | NOT NULL DEFAULT now() |
+
+Satu baris per semester (upsert saat generate gagal) agar pesan error terakhir tetap terlihat di `/jadwal/generate` meski toast sudah hilang. Baris dihapus otomatis saat generate berikutnya berhasil membuat draft; kegagalan juga dicatat di audit `schedule.run.failed`.
 
 ### 4.23 `semester_calendar_events` — kalender libur/kegiatan
 

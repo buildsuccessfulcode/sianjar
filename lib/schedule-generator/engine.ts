@@ -1,8 +1,15 @@
+import {
+  largestPatternSize,
+  maxRunPerDay,
+  patternFitsDistinctDays,
+  resolvePatternsForDemand,
+} from "./patterns";
 import type {
   GeneratorAssignment,
   GeneratorBlock,
   GeneratorInput,
   GeneratorResult,
+  GeneratorSelectedPattern,
   GeneratorUnscheduled,
 } from "./types";
 
@@ -30,6 +37,7 @@ type AttemptResult = {
   placements: Placement[];
   penalty: number;
   placed: number;
+  selectedPatterns: GeneratorSelectedPattern[];
 };
 
 const MAX_EJECT = 3;
@@ -63,15 +71,19 @@ function gapPenalty(set: Set<number>) {
 }
 
 function hasSessionList(assignment: GeneratorAssignment) {
-  return Boolean(assignment.sessionSizes && assignment.sessionSizes.length > 0);
+  return assignment.sessionPatterns.length > 0;
 }
 
 function capFor(
   assignment: GeneratorAssignment,
   maxConsecutive: number,
 ) {
-  if (assignment.sessionSizes && assignment.sessionSizes.length > 0) {
-    return Math.max(...assignment.sessionSizes);
+  if (assignment.sessionPatterns.length > 0) {
+    return Math.max(
+      ...assignment.sessionPatterns.map((pattern) =>
+        largestPatternSize(pattern),
+      ),
+    );
   }
   return Math.max(1, maxConsecutive);
 }
@@ -100,6 +112,7 @@ function countCandidates(
 
 function runAttempt(
   units: BlockUnit[],
+  selectedPatterns: GeneratorSelectedPattern[],
   dayPeriods: Map<number, number[]>,
   daySets: Map<number, Set<number>>,
   input: GeneratorInput,
@@ -301,6 +314,12 @@ function runAttempt(
     const assignment = unit.assignment;
     let best: { day: number; start: number; cost: number } | null = null;
     for (const [day, periods] of dayPeriods) {
+      if (
+        hasSessionList(assignment) &&
+        subjectSet(assignment, day).size > 0
+      ) {
+        continue;
+      }
       for (const start of periods) {
         if (!contiguous(day, start, unit.size)) continue;
         const end = start + unit.size - 1;
@@ -324,6 +343,12 @@ function runAttempt(
     }[] = [];
 
     for (const [day, periods] of dayPeriods) {
+      if (
+        hasSessionList(assignment) &&
+        subjectSet(assignment, day).size > 0
+      ) {
+        continue;
+      }
       for (const start of periods) {
         if (!contiguous(day, start, unit.size)) continue;
         const end = start + unit.size - 1;
@@ -452,7 +477,7 @@ function runAttempt(
     placed += block.unit.size;
   }
 
-  return { placements, penalty, placed };
+  return { placements, penalty, placed, selectedPatterns };
 }
 
 function toBlocks(placements: Placement[]): GeneratorBlock[] {
@@ -505,45 +530,78 @@ function generateHeuristic(input: GeneratorInput): GeneratorResult {
     daySets.set(day.dayOfWeek, new Set(periods));
   }
 
-  const units: BlockUnit[] = [];
   const demandByAssignment = new Map<string, number>();
-  let key = 0;
   for (const assignment of input.assignments) {
-    const demand = Math.max(
-      0,
-      assignment.weeklyPeriods - assignment.existingPeriods,
+    demandByAssignment.set(
+      assignment.id,
+      Math.max(0, assignment.weeklyPeriods - assignment.existingPeriods),
     );
-    demandByAssignment.set(assignment.id, demand);
-    if (hasSessionList(assignment)) {
-      let remaining = demand;
-      for (const sessionSize of assignment.sessionSizes ?? []) {
-        if (remaining <= 0) break;
-        const size = Math.min(sessionSize, remaining);
-        units.push({ assignment, key: key += 1, size });
-        remaining -= size;
-      }
-      if (remaining > 0) {
-        units.push({ assignment, key: key += 1, size: remaining });
-      }
-      continue;
-    }
-    const target = capFor(assignment, input.maxConsecutive);
-    let remaining = demand;
-    while (remaining > 0) {
-      const size = Math.min(target, remaining);
-      units.push({ assignment, key: key += 1, size });
-      remaining -= size;
-    }
   }
+  const dayRuns = maxRunPerDay(input.days);
 
   const restarts = Math.max(1, input.restarts ?? 24);
   const baseSeed = input.seed ?? Math.floor(Math.random() * 1_000_000_000);
   let best: AttemptResult | null = null;
 
+  function buildAttemptUnits(
+    random: () => number,
+    preferFirstPattern: boolean,
+  ) {
+    let key = 0;
+    const units: BlockUnit[] = [];
+    const selectedPatterns: GeneratorSelectedPattern[] = [];
+
+    for (const assignment of input.assignments) {
+      const demand = demandByAssignment.get(assignment.id) ?? 0;
+      if (demand <= 0) continue;
+
+      if (hasSessionList(assignment)) {
+        const patterns = resolvePatternsForDemand(
+          assignment.sessionPatterns,
+          demand,
+        ).filter((pattern) =>
+          patternFitsDistinctDays(pattern, dayRuns),
+        );
+        if (patterns.length === 0) continue;
+        const roll = random();
+        const index = preferFirstPattern
+          ? 0
+          : Math.min(
+              patterns.length - 1,
+              Math.floor(roll * roll * patterns.length),
+            );
+        const sizes = patterns[index];
+        selectedPatterns.push({ assignmentId: assignment.id, sizes });
+        for (const size of sizes) {
+          units.push({ assignment, key: (key += 1), size });
+        }
+        continue;
+      }
+
+      const target = capFor(assignment, input.maxConsecutive);
+      let remaining = demand;
+      while (remaining > 0) {
+        const size = Math.min(target, remaining);
+        units.push({ assignment, key: (key += 1), size });
+        remaining -= size;
+      }
+    }
+
+    return { units, selectedPatterns };
+  }
+
   if (dayPeriods.size > 0) {
     for (let attempt = 0; attempt < restarts; attempt += 1) {
       const random = createRandom(baseSeed + attempt * 7919);
-      const result = runAttempt(units, dayPeriods, daySets, input, random);
+      const prepared = buildAttemptUnits(random, attempt === 0);
+      const result = runAttempt(
+        prepared.units,
+        prepared.selectedPatterns,
+        dayPeriods,
+        daySets,
+        input,
+        random,
+      );
       if (
         !best ||
         result.placed > best.placed ||
@@ -605,6 +663,7 @@ function generateHeuristic(input: GeneratorInput): GeneratorResult {
       classes: classes.size,
       teachers: teachers.size,
     },
+    selectedPatterns: best?.selectedPatterns ?? [],
   };
 }
 
@@ -686,6 +745,7 @@ export async function generateSchedule(
             classes: classes.size,
             teachers: teachers.size,
           },
+          selectedPatterns: outcome.selectedPatterns ?? [],
           solver: {
             status: outcome.status,
             wallTimeSeconds: outcome.wallTimeSeconds,
@@ -710,7 +770,7 @@ export async function generateSchedule(
           ...input,
           assignments: input.assignments.map((assignment) => ({
             ...assignment,
-            sessionSizes: null,
+            sessionPatterns: [],
           })),
           timeLimitSeconds: Math.min(input.timeLimitSeconds ?? 20, 10),
         };
@@ -723,7 +783,7 @@ export async function generateSchedule(
           relaxed.placements.length === requiredPeriods;
         if (relaxedFull) {
           solverMessage =
-            "Konfigurasi dasar dapat dijadwalkan jika sesi dipecah fleksibel; penyebab tidak feasible adalah aturan blok sesi (session_sizes).";
+            "Konfigurasi dasar dapat dijadwalkan jika sesi dipecah fleksibel; penyebab tidak feasible adalah aturan pola sesi.";
         } else if (relaxed.status === "INFEASIBLE") {
           solverMessage =
             "Konfigurasi dasar tetap tidak feasible meski sesi dibuat fleksibel; periksa beban guru, guru–mapel, atau bentrok jadwal.";

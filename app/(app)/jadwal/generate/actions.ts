@@ -8,6 +8,7 @@ import {
   commitScheduleRun,
   createScheduleRun,
   deleteScheduleRun,
+  recordScheduleGenerationFailure,
 } from "@/data-access/schedule-generation";
 import { assertPermission } from "@/lib/dal";
 import { errorMessage, ValidationError } from "@/lib/errors";
@@ -28,8 +29,16 @@ function withRun(semesterId: string, runId: string) {
 
 export async function generateScheduleAction(formData: FormData) {
   const semesterId = String(formData.get("semesterId") ?? "");
+  let userId: string | null = null;
+  let failureOptions: {
+    semesterId: string;
+    maxConsecutive: number;
+    restarts: number;
+    timeLimitSeconds: number;
+  } | null = null;
   try {
     const user = await assertPermission("manage:jadwal");
+    userId = user.id;
     const parsed = generateScheduleSchema.safeParse({
       semesterId,
       maxConsecutive: formData.get("maxConsecutive"),
@@ -41,6 +50,7 @@ export async function generateScheduleAction(formData: FormData) {
         parsed.error.issues[0]?.message ?? "Opsi generate tidak valid.",
       );
     }
+    failureOptions = parsed.data;
     const result = await createScheduleRun(parsed.data, user.id);
     revalidatePath(PATH);
     revalidatePath("/jadwal");
@@ -58,7 +68,23 @@ export async function generateScheduleAction(formData: FormData) {
     );
   } catch (error) {
     if (isRedirectError(error)) throw error;
-    redirect(redirectWithFlash(formData, PATH, "error", errorMessage(error)));
+    const message = errorMessage(error);
+    if (userId && failureOptions) {
+      try {
+        await recordScheduleGenerationFailure(
+          {
+            semesterId: failureOptions.semesterId,
+            message,
+            options: failureOptions,
+          },
+          userId,
+        );
+        revalidatePath(PATH);
+      } catch (recordError) {
+        console.error("Gagal menyimpan error generate jadwal", recordError);
+      }
+    }
+    redirect(redirectWithFlash(formData, PATH, "error", message));
   }
 }
 
@@ -82,7 +108,7 @@ export async function commitScheduleRunAction(formData: FormData) {
     redirect(
       redirectWithFlash(
         formData,
-        `${PATH}?semesterId=${semesterId}`,
+        `/jadwal?semesterId=${semesterId}`,
         "success",
         message,
       ),

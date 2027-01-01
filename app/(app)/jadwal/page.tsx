@@ -10,9 +10,11 @@ import {
   Plus,
   Settings2,
   Sparkles,
+  Trash2,
 } from "lucide-react";
 
 import { CalendarScope } from "@/components/domain/calendar-scope";
+import { ScheduleEditorWorkspace } from "@/components/domain/schedule-editor-workspace";
 import { TeachingCalendar } from "@/components/domain/teaching-calendar";
 import { Alert } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
@@ -50,6 +52,7 @@ import {
   listSubjects,
   listTeacherOptions,
 } from "@/data-access/master";
+import { getScheduleEditorMeta } from "@/data-access/schedule-editor";
 import { listSchedules, listSchedulesPaged } from "@/data-access/schedules";
 import { listSemesterDays } from "@/data-access/semester-days";
 import { listTimeSlots } from "@/data-access/time-slots";
@@ -66,6 +69,7 @@ import {
 } from "@/lib/pagination";
 import { classLabel, cn } from "@/lib/utils";
 import {
+  clearSemesterSchedulesAction,
   copyScheduleDataAction,
   removeSchedule,
   saveSchedule,
@@ -284,6 +288,14 @@ export default async function SchedulePage({
         listSemesterDays(selectedSemester.id),
       ])
     : [[], []];
+
+  const [editorMeta, editorSchedules] =
+    canManage && selectedSemester
+      ? await Promise.all([
+          getScheduleEditorMeta(selectedSemester.id),
+          listSchedules({ semesterId: selectedSemester.id }),
+        ])
+      : [null, []];
   const activeDayNumbers = semesterDays
     .filter((day) => day.isActive)
     .map((day) => day.dayOfWeek);
@@ -443,6 +455,32 @@ export default async function SchedulePage({
                 <Sparkles className="h-4 w-4" />
                 Generate Jadwal
               </Link>
+              {selectedSemester && editorSchedules.length > 0 ? (
+                <form action={clearSemesterSchedulesAction}>
+                  <input
+                    type="hidden"
+                    name="semesterId"
+                    value={selectedSemester.id}
+                  />
+                  <input
+                    type="hidden"
+                    name="returnTo"
+                    value={`/jadwal?semesterId=${selectedSemester.id}`}
+                  />
+                  <ConfirmSubmit
+                    variant="secondary"
+                    className="text-red-600 hover:bg-red-50 hover:text-red-700"
+                    title={`Kosongkan jadwal ${selectedSemester.name} ${selectedSemester.academicYearName}?`}
+                    message={`Semua ${editorSchedules.length} jadwal aktif pada semester ini akan dihapus agar dapat digenerate ulang. Jadwal yang sudah memiliki jurnal tidak dapat dihapus. Lanjutkan?`}
+                    confirmLabel="Ya, kosongkan"
+                    confirmVariant="danger"
+                    pendingText="Menghapus..."
+                  >
+                    <Trash2 className="h-4 w-4" />
+                    Kosongkan Jadwal
+                  </ConfirmSubmit>
+                </form>
+              ) : null}
               {selectedSemester ? (
                 <a
                   href={`/jadwal/export?semesterId=${selectedSemester.id}`}
@@ -577,7 +615,7 @@ export default async function SchedulePage({
         </CardContent>
       </Card>
 
-      {selectedSemester ? (
+      {selectedSemester && !canManage ? (
         <Card>
           <CardHeader className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between sm:space-y-0">
             <div>
@@ -650,6 +688,55 @@ export default async function SchedulePage({
             )}
           </CardContent>
         </Card>
+      ) : null}
+
+      {selectedSemester && canManage && editorMeta ? (
+        <ScheduleEditorWorkspace
+          key={selectedSemester.id}
+          semester={{
+            id: selectedSemester.id,
+            name: selectedSemester.name,
+            academicYearName: selectedSemester.academicYearName,
+          }}
+          classes={classes.map((row) => ({
+            id: row.id,
+            label: classLabel(row),
+          }))}
+          teachers={teachers.map((row) => ({
+            id: row.id,
+            name: row.name,
+          }))}
+          subjects={subjects.map((row) => ({
+            id: row.id,
+            code: row.code,
+            name: row.name,
+          }))}
+          teacherSubjectKeys={editorMeta.teacherSubjectKeys}
+          days={calendarDays.map((day) => ({
+            dayOfWeek: day.dayOfWeek,
+            slots: day.slots.map((slot) => ({
+              id: slot.id,
+              label: slot.label,
+              kind: slot.kind,
+              periodNumber: slot.periodNumber,
+              startTime: slot.startTime,
+              endTime: slot.endTime,
+            })),
+          }))}
+          schedules={editorSchedules.map((row) => ({
+            id: row.id,
+            classId: row.classId,
+            teacherId: row.teacherId,
+            subjectId: row.subjectId,
+            dayOfWeek: row.dayOfWeek,
+            periodStart: row.periodStart,
+            periodEnd: row.periodEnd,
+            room: row.room,
+          }))}
+          targets={editorMeta.targets}
+          classTargetJp={editorMeta.classTargetJp}
+          initialClassId={selectedClassId ?? classes[0]?.id ?? null}
+        />
       ) : null}
 
       {canManage && selectedSemester && result ? (

@@ -7,7 +7,8 @@ export type GeneratorAssignment = {
   teacherId: string;
   teacherName: string;
   weeklyPeriods: number;
-  sessionSizes: number[] | null;
+  /** Opsi pola sesi. Satu elemen = override manual; kosong = fleksibel. */
+  sessionPatterns: number[][];
   existingPeriods: number;
 };
 
@@ -76,9 +77,15 @@ export type GeneratorStats = {
   teachers: number;
 };
 
+export type GeneratorSelectedPattern = {
+  assignmentId: string;
+  sizes: number[];
+};
+
 export type GeneratorResult = {
   schedules: GeneratorBlock[];
   unscheduled: GeneratorUnscheduled[];
   stats: GeneratorStats;
+  selectedPatterns: GeneratorSelectedPattern[];
   solver?: GeneratorSolverInfo;
 };

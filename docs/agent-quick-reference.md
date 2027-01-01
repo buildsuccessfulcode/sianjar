@@ -35,6 +35,7 @@ Jika schema berubah: `npm run db:generate` lalu `npm run db:migrate`, dan update
 |---|---|
 | Master data + enrollment | `data-access/master.ts` |
 | Jadwal + copy jadwal | `data-access/schedules.ts` |
+| Editor jadwal interaktif + batch save | `data-access/schedule-editor.ts`, `components/domain/schedule-editor-workspace.tsx` |
 | Jurnal + absensi/rekap | `data-access/journals.ts` |
 | Kurikulum + pembagian guru | `data-access/curriculum.ts` |
 | Generator jadwal (heuristik + CP-SAT) | `data-access/schedule-generation.ts`, `lib/schedule-generator/engine.ts`, `lib/schedule-generator/cp-sat.ts` |
@@ -56,7 +57,7 @@ Jika schema berubah: `npm run db:generate` lalu `npm run db:migrate`, dan update
 - Semester aktif harus berada pada tahun ajaran aktif.
 - Jadwal per semester; JP mapel (`class_subjects`) dan pembagian guru (`teaching_assignments`) per tahun ajaran.
 - Jurnal, absensi, dan nilai final tidak boleh dihapus permanen.
-- `teaching_assignments.session_sizes` = daftar ukuran sesi milik guru (mis. `{4,2}`), bukan setelan per mapel. Jika terisi, `SUM(session_sizes)` harus sama dengan `teaching_assignments.weekly_periods` dan tiap ukuran menjadi blok utuh berurutan yang tidak dipecah. Generator mengutamakan sesi berbeda hari dan tidak bersambung langsung sebagai preferensi lunak. Jika NULL, generator memakai `maxConsecutive`.
+- `session_patterns` = katalog global opsi ukuran sesi per JP guru pada satu assignment kelas-mapel (mis. 6 JP → `4+2`, `3+3`, `2+2+2`), diurutkan dengan `sort_order`. `teaching_assignments.session_sizes` kini hanya **override manual**; jika NULL, generator memilih salah satu pola global yang feasible untuk `weekly_periods` assignment. Jika JP belum punya pola global, generator fallback fleksibel dengan `maxConsecutive`. Pola strict menempatkan tiap ukuran sebagai blok utuh berurutan yang tidak dipecah dan sesi dari assignment yang sama wajib berada di hari berbeda (satu hari maksimal satu sesi); opsi pola yang tidak cukup hari aktif/jam berurutan dianggap tidak feasible. Pola terpilih dicatat di payload draft (`selectedPatterns`) dan audit `schedule.run.create`.
 
 ## Kebijakan Nonaktifkan vs Hapus
 

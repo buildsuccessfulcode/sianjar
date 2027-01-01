@@ -11,6 +11,7 @@ import {
 } from "lucide-react";
 
 import { ScheduleDraftPreview } from "@/components/domain/schedule-draft-preview";
+import { SelectedPatternsAnalysis } from "@/components/domain/selected-patterns-analysis";
 import { Alert } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { buttonVariants } from "@/components/ui/button";
@@ -40,6 +41,7 @@ import {
 import { getActiveSemester, listSemesters } from "@/data-access/master";
 import {
   getGenerationReadiness,
+  getScheduleGenerationError,
   getScheduleRun,
   listScheduleRuns,
 } from "@/data-access/schedule-generation";
@@ -81,9 +83,12 @@ export default async function GenerateSchedulePage({
     semesters[0] ??
     null;
 
-  const readiness = selectedSemester
-    ? await getGenerationReadiness(selectedSemester.id)
-    : null;
+  const [readiness, lastGenerationError] = selectedSemester
+    ? await Promise.all([
+        getGenerationReadiness(selectedSemester.id),
+        getScheduleGenerationError(selectedSemester.id),
+      ])
+    : [null, null];
   const hasUnlockedClasses =
     readiness?.classDemand.some((row) => !row.locked) ?? false;
   const runs = selectedSemester
@@ -150,6 +155,21 @@ export default async function GenerateSchedulePage({
           </form>
         </CardContent>
       </Card>
+
+      {lastGenerationError ? (
+        <Alert variant="danger" title="Error terakhir generate">
+          <p className="whitespace-pre-line">{lastGenerationError.message}</p>
+          <p className="mt-2 text-xs opacity-80">
+            Disimpan{" "}
+            {new Date(lastGenerationError.updatedAt).toLocaleString("id-ID")}{" "}
+            oleh {lastGenerationError.createdByName}
+            {lastGenerationError.options
+              ? ` · Opsi: batas ${lastGenerationError.options.maxConsecutive}, percobaan ${lastGenerationError.options.restarts}, waktu solver ${lastGenerationError.options.timeLimitSeconds} detik`
+              : ""}
+            . Pesan ini akan hilang otomatis setelah generate berhasil.
+          </p>
+        </Alert>
+      ) : null}
 
       {!selectedSemester || !readiness ? (
         <Alert variant="warning">
@@ -270,6 +290,13 @@ export default async function GenerateSchedulePage({
                       >
                         Atur JP di Kurikulum Kelas
                       </Link>
+                    ) : warning.code === "NO_SESSION_PATTERN" ? (
+                      <Link
+                        href={`/kurikulum?academicYearId=${selectedSemester.academicYearId}#pola-sesi`}
+                        className="mt-1 inline-flex text-sm font-semibold underline underline-offset-2"
+                      >
+                        Atur Pola Sesi Global
+                      </Link>
                     ) : warning.code ? (
                       <Link
                         href={`/jadwal/jam?semesterId=${selectedSemester.id}`}
@@ -312,7 +339,7 @@ export default async function GenerateSchedulePage({
                   label="Batas JP berurutan"
                   htmlFor="maxConsecutive"
                   name="maxConsecutive"
-                  hint="Fallback untuk guru yang belum diatur pembagian sesinya."
+                  hint="Fallback untuk guru yang belum memiliki pola sesi."
                 >
                   <Input
                     id="maxConsecutive"
@@ -466,6 +493,13 @@ export default async function GenerateSchedulePage({
                         value={selectedRun.payload.options.maxConsecutive}
                       />
                     </div>
+
+                    {selectedRun.payload.selectedPatterns &&
+                    selectedRun.payload.selectedPatterns.length > 0 ? (
+                      <SelectedPatternsAnalysis
+                        rows={selectedRun.payload.selectedPatterns}
+                      />
+                    ) : null}
 
                     {selectedRun.payload.skippedClasses &&
                     selectedRun.payload.skippedClasses.length > 0 ? (

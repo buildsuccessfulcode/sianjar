@@ -8,7 +8,17 @@ import {
   type CpResult,
 } from "or-tools-wasm/cp-sat";
 
-import type { GeneratorAssignment, GeneratorInput } from "./types";
+import {
+  formatPattern,
+  maxRunPerDay,
+  patternFitsDistinctDays,
+  resolvePatternsForDemand,
+} from "./patterns";
+import type {
+  GeneratorAssignment,
+  GeneratorInput,
+  GeneratorSelectedPattern,
+} from "./types";
 
 setCloudNoticeEnabled(false);
 
@@ -28,6 +38,7 @@ export type CpSatStatus =
 export type CpSatSolveOutcome = {
   status: CpSatStatus;
   placements: Placement[];
+  selectedPatterns?: GeneratorSelectedPattern[];
   wallTimeSeconds?: number;
   message?: string;
 };
@@ -40,28 +51,47 @@ export type HintPlacement = {
 
 type RequiredSlot = { dayOfWeek: number; period: number };
 
-type VarEntry = {
+type FlexibleEntry = {
   assignment: GeneratorAssignment;
   dayOfWeek: number;
   period: number;
   variable: BoolVar;
 };
 
-const DEFAULT_TIME_LIMIT_SECONDS = 20;
+type StartWindow = {
+  dayOfWeek: number;
+  period: number;
+};
 
-function capFor(assignment: GeneratorAssignment, maxConsecutive: number) {
-  if (assignment.sessionSizes && assignment.sessionSizes.length > 0) {
-    return Math.max(...assignment.sessionSizes);
-  }
-  return Math.max(1, maxConsecutive);
-}
+type StartEntry = StartWindow & {
+  variable: BoolVar;
+  size: number;
+};
+
+type StrictOption = {
+  sizes: number[];
+  rank: number;
+  optionVariable: BoolVar | null;
+  sessions: StartEntry[][];
+};
+
+type StrictAssignment = {
+  assignment: GeneratorAssignment;
+  options: StrictOption[];
+};
+
+const DEFAULT_TIME_LIMIT_SECONDS = 20;
 
 function clamp(value: number, min: number, max: number) {
   return Math.min(max, Math.max(min, value));
 }
 
 function isStrictAssignment(assignment: GeneratorAssignment) {
-  return Boolean(assignment.sessionSizes && assignment.sessionSizes.length > 0);
+  return assignment.sessionPatterns.length > 0;
+}
+
+function flexibleCap(maxConsecutive: number) {
+  return Math.max(1, maxConsecutive);
 }
 
 function consecutiveWindows(periods: number[], size: number) {
@@ -85,9 +115,13 @@ export async function solveWithCpSat(
   hint: HintPlacement[],
 ): Promise<CpSatSolveOutcome> {
   const dayPeriods = new Map<number, number[]>();
+  const dayPeriodSets = new Map<number, Set<number>>();
   for (const day of input.days) {
     const periods = [...new Set(day.periods)].sort((a, b) => a - b);
-    if (periods.length > 0) dayPeriods.set(day.dayOfWeek, periods);
+    if (periods.length > 0) {
+      dayPeriods.set(day.dayOfWeek, periods);
+      dayPeriodSets.set(day.dayOfWeek, new Set(periods));
+    }
   }
   if (dayPeriods.size === 0) {
     return {
@@ -96,6 +130,7 @@ export async function solveWithCpSat(
       message: "Belum ada hari aktif dengan jam pelajaran.",
     };
   }
+  const dayRuns = maxRunPerDay(input.days);
 
   const teacherBusy = new Set<string>();
   const classBusy = new Set<string>();
@@ -105,12 +140,34 @@ export async function solveWithCpSat(
   }
 
   const model = new CpModel();
-  const entries: VarEntry[] = [];
-  const byAssignment = new Map<string, VarEntry[]>();
-  const byClassSlot = new Map<string, VarEntry[]>();
-  const byTeacherSlot = new Map<string, BoolVar[]>();
-
+  const flexibleEntries: FlexibleEntry[] = [];
+  const flexibleByAssignment = new Map<string, FlexibleEntry[]>();
+  const strictAssignments: StrictAssignment[] = [];
   const classIds = new Set<string>();
+
+  const classSlotVars = new Map<string, BoolVar[]>();
+  const teacherSlotVars = new Map<string, BoolVar[]>();
+
+  function addSlotCoverage(
+    assignment: GeneratorAssignment,
+    dayOfWeek: number,
+    start: number,
+    size: number,
+    variable: BoolVar,
+  ) {
+    for (let offset = 0; offset < size; offset += 1) {
+      const period = start + offset;
+      const classKey = `${assignment.classId}:${dayOfWeek}:${period}`;
+      const classList = classSlotVars.get(classKey) ?? [];
+      classList.push(variable);
+      classSlotVars.set(classKey, classList);
+
+      const teacherKey = `${assignment.teacherId}:${dayOfWeek}:${period}`;
+      const teacherList = teacherSlotVars.get(teacherKey) ?? [];
+      teacherList.push(variable);
+      teacherSlotVars.set(teacherKey, teacherList);
+    }
+  }
 
   for (const assignment of input.assignments) {
     const demand = Math.max(
@@ -119,44 +176,169 @@ export async function solveWithCpSat(
     );
     if (demand <= 0) continue;
     classIds.add(assignment.classId);
-    for (const [dayOfWeek, periods] of dayPeriods) {
-      for (const period of periods) {
-        if (teacherBusy.has(`${assignment.teacherId}:${dayOfWeek}:${period}`)) {
-          continue;
+
+    if (!isStrictAssignment(assignment)) {
+      const assignmentEntries: FlexibleEntry[] = [];
+      for (const [dayOfWeek, periods] of dayPeriods) {
+        for (const period of periods) {
+          if (
+            teacherBusy.has(`${assignment.teacherId}:${dayOfWeek}:${period}`) ||
+            classBusy.has(`${assignment.classId}:${dayOfWeek}:${period}`)
+          ) {
+            continue;
+          }
+          const variable = model.newBoolVar(
+            `x_${assignment.id}_${dayOfWeek}_${period}`,
+          );
+          const entry: FlexibleEntry = {
+            assignment,
+            dayOfWeek,
+            period,
+            variable,
+          };
+          flexibleEntries.push(entry);
+          assignmentEntries.push(entry);
+          addSlotCoverage(assignment, dayOfWeek, period, 1, variable);
         }
-        if (classBusy.has(`${assignment.classId}:${dayOfWeek}:${period}`)) {
-          continue;
+      }
+      flexibleByAssignment.set(assignment.id, assignmentEntries);
+      continue;
+    }
+
+    const allPatternOptions = resolvePatternsForDemand(
+      assignment.sessionPatterns,
+      demand,
+    );
+    const patternOptions = allPatternOptions.filter((pattern) =>
+      patternFitsDistinctDays(pattern, dayRuns),
+    );
+    const options: StrictOption[] = [];
+    let optionRank = 0;
+
+    for (const sizes of patternOptions) {
+      const sessionWindows: StartWindow[][] = [];
+      let feasible = true;
+      for (const size of sizes) {
+        const windows: StartWindow[] = [];
+        for (const [dayOfWeek, periods] of dayPeriods) {
+          const periodSet = dayPeriodSets.get(dayOfWeek)!;
+          for (const start of periods) {
+            let fits = true;
+            for (let offset = 0; offset < size; offset += 1) {
+              const period = start + offset;
+              if (!periodSet.has(period)) {
+                fits = false;
+                break;
+              }
+              if (
+                teacherBusy.has(
+                  `${assignment.teacherId}:${dayOfWeek}:${period}`,
+                ) ||
+                classBusy.has(
+                  `${assignment.classId}:${dayOfWeek}:${period}`,
+                )
+              ) {
+                fits = false;
+                break;
+              }
+            }
+            if (fits) windows.push({ dayOfWeek, period: start });
+          }
         }
-        const variable = model.newBoolVar(
-          `x_${assignment.id}_${dayOfWeek}_${period}`,
-        );
-        const entry: VarEntry = {
-          assignment,
-          dayOfWeek,
-          period,
-          variable,
-        };
-        entries.push(entry);
+        if (windows.length === 0) {
+          feasible = false;
+          break;
+        }
+        sessionWindows.push(windows);
+      }
 
-        const assignmentKey = assignment.id;
-        const assignmentList = byAssignment.get(assignmentKey) ?? [];
-        assignmentList.push(entry);
-        byAssignment.set(assignmentKey, assignmentList);
+      const rank = optionRank;
+      optionRank += 1;
+      if (!feasible) continue;
 
-        const classSlotKey = `${assignment.classId}:${dayOfWeek}:${period}`;
-        const classList = byClassSlot.get(classSlotKey) ?? [];
-        classList.push(entry);
-        byClassSlot.set(classSlotKey, classList);
+      const needsChoice = patternOptions.length > 1;
+      const optionVariable = needsChoice
+        ? model.newBoolVar(`o_${assignment.id}_${rank}`)
+        : null;
+      const sessions: StartEntry[][] = sessionWindows.map(
+        (windows, sessionIndex) =>
+          windows.map((window) => {
+            const variable = model.newBoolVar(
+              `s_${assignment.id}_${rank}_${sessionIndex}_${window.dayOfWeek}_${window.period}`,
+            );
+            return {
+              variable,
+              dayOfWeek: window.dayOfWeek,
+              period: window.period,
+              size: sizes[sessionIndex],
+            };
+          }),
+      );
 
-        const teacherSlotKey = `${assignment.teacherId}:${dayOfWeek}:${period}`;
-        const teacherList = byTeacherSlot.get(teacherSlotKey) ?? [];
-        teacherList.push(variable);
-        byTeacherSlot.set(teacherSlotKey, teacherList);
+      for (const starts of sessions) {
+        if (optionVariable) {
+          model.addEquality(
+            sum(starts.map((entry) => entry.variable)),
+            optionVariable,
+          );
+        } else {
+          model.addExactlyOne(starts.map((entry) => entry.variable));
+        }
+        for (const startEntry of starts) {
+          addSlotCoverage(
+            assignment,
+            startEntry.dayOfWeek,
+            startEntry.period,
+            startEntry.size,
+            startEntry.variable,
+          );
+        }
+      }
+
+      options.push({ sizes, rank, optionVariable, sessions });
+    }
+
+    if (options.length === 0) {
+      return {
+        status: "INFEASIBLE",
+        placements: [],
+        message: `Tidak ada pola sesi${
+          allPatternOptions.length > 0
+            ? ` (${allPatternOptions.map(formatPattern).join(", ")})`
+            : ""
+        } yang muat di hari berbeda untuk ${assignment.classLabel} · ${assignment.subjectName}.`,
+      };
+    }
+
+    if (options.length > 1) {
+      model.addExactlyOne(
+        options
+          .map((option) => option.optionVariable)
+          .filter((variable): variable is BoolVar => Boolean(variable)),
+      );
+    }
+
+    // Sesi dari assignment yang sama wajib berada di hari berbeda.
+    const startsByDay = new Map<number, BoolVar[]>();
+    for (const option of options) {
+      for (const session of option.sessions) {
+        for (const startEntry of session) {
+          const list = startsByDay.get(startEntry.dayOfWeek) ?? [];
+          list.push(startEntry.variable);
+          startsByDay.set(startEntry.dayOfWeek, list);
+        }
       }
     }
+    for (const vars of startsByDay.values()) {
+      if (vars.length > 1) {
+        model.addLinearConstraint(sum(vars), 0, 1);
+      }
+    }
+
+    strictAssignments.push({ assignment, options });
   }
 
-  if (entries.length === 0) {
+  if (classSlotVars.size === 0 && flexibleEntries.length === 0) {
     return {
       status: "INFEASIBLE",
       placements: [],
@@ -164,176 +346,20 @@ export async function solveWithCpSat(
     };
   }
 
-  const xLookup = new Map<string, BoolVar>();
-  for (const entry of entries) {
-    xLookup.set(
-      `${entry.assignment.id}:${entry.dayOfWeek}:${entry.period}`,
-      entry.variable,
-    );
-  }
-
-  type StartEntry = {
-    variable: BoolVar;
-    dayOfWeek: number;
-    period: number;
-    size: number;
-  };
-
-  type StrictAssignment = {
-    assignment: GeneratorAssignment;
-    sessions: StartEntry[][];
-  };
-
-  const strictAssignments: StrictAssignment[] = [];
-
-  for (const assignment of input.assignments) {
-    if (!isStrictAssignment(assignment)) continue;
-    const demand = Math.max(
-      0,
-      assignment.weeklyPeriods - assignment.existingPeriods,
-    );
-    if (demand <= 0) continue;
-    const configuredSizes = assignment.sessionSizes ?? [];
-    const sizes: number[] = [];
-    let remaining = demand;
-    for (const sessionSize of configuredSizes) {
-      if (remaining <= 0) break;
-      const size = Math.min(sessionSize, remaining);
-      sizes.push(size);
-      remaining -= size;
-    }
-    if (remaining > 0) sizes.push(remaining);
-    const assignmentEntries = byAssignment.get(assignment.id) ?? [];
-    const allStarts: StartEntry[] = [];
-    const sessionStartsList: StartEntry[][] = [];
-
-    for (let sessionIndex = 0; sessionIndex < sizes.length; sessionIndex += 1) {
-      const size = sizes[sessionIndex];
-      const starts: StartEntry[] = [];
-      for (const [dayOfWeek, periods] of dayPeriods) {
-        const periodSet = new Set(periods);
-        for (const start of periods) {
-          let fits = true;
-          for (let offset = 0; offset < size; offset += 1) {
-            const period = start + offset;
-            if (!periodSet.has(period)) {
-              fits = false;
-              break;
-            }
-            if (!xLookup.has(`${assignment.id}:${dayOfWeek}:${period}`)) {
-              fits = false;
-              break;
-            }
-          }
-          if (!fits) continue;
-          const variable = model.newBoolVar(
-            `s_${assignment.id}_${sessionIndex}_${dayOfWeek}_${start}`,
-          );
-          starts.push({ variable, dayOfWeek, period: start, size });
-        }
-      }
-      if (starts.length === 0) {
-        return {
-          status: "INFEASIBLE",
-          placements: [],
-          message: `Tidak ada blok ${size} JP berurutan yang muat untuk ${assignment.classLabel} · ${assignment.subjectName}.`,
-        };
-      }
-      model.addExactlyOne(starts.map((entry) => entry.variable));
-      for (const startEntry of starts) {
-        for (let offset = 0; offset < size; offset += 1) {
-          const x = xLookup.get(
-            `${assignment.id}:${startEntry.dayOfWeek}:${
-              startEntry.period + offset
-            }`,
-          );
-          if (x) model.addImplication(startEntry.variable, x);
-        }
-      }
-      sessionStartsList.push(starts);
-      allStarts.push(...starts);
-    }
-
-    strictAssignments.push({ assignment, sessions: sessionStartsList });
-
-    for (const entry of assignmentEntries) {
-      const covering = allStarts
-        .filter(
-          (startEntry) =>
-            startEntry.dayOfWeek === entry.dayOfWeek &&
-            entry.period >= startEntry.period &&
-            entry.period < startEntry.period + startEntry.size,
-        )
-        .map((startEntry) => startEntry.variable);
-      if (covering.length === 0) {
-        model.addLinearConstraint(entry.variable, 0, 0);
-      } else {
-        model.addEquality(entry.variable, sum(covering));
+  // Preferensi ringan: opsi pola berurutan lebih awal. Tidak membuat variabel
+  // penalti per sesi agar model tetap cepat.
+  const patternPenaltyVars: BoolVar[] = [];
+  const patternPenaltyWeights: number[] = [];
+  for (const strict of strictAssignments) {
+    for (const option of strict.options) {
+      if (option.rank > 0 && option.optionVariable) {
+        patternPenaltyVars.push(option.optionVariable);
+        patternPenaltyWeights.push(option.rank * 200);
       }
     }
   }
-
-  // Preferensi lunak: sesi dari assignment yang sama diutamakan beda hari,
-  // dan bila terpaksa satu hari diutamakan tidak bersambung langsung.
-  const penaltyVars: BoolVar[] = [];
-  const penaltyWeights: number[] = [];
-  const SAME_DAY_SESSION_PENALTY = 1000;
-  const ADJACENT_SESSION_PENALTY = 50;
-
-  for (const { assignment, sessions } of strictAssignments) {
-    for (let first = 0; first < sessions.length; first += 1) {
-      for (let second = first + 1; second < sessions.length; second += 1) {
-        for (const dayOfWeek of dayPeriods.keys()) {
-          const firstStarts = sessions[first]
-            .filter((entry) => entry.dayOfWeek === dayOfWeek)
-            .map((entry) => entry.variable);
-          const secondStarts = sessions[second]
-            .filter((entry) => entry.dayOfWeek === dayOfWeek)
-            .map((entry) => entry.variable);
-          if (firstStarts.length === 0 || secondStarts.length === 0) continue;
-          const penalty = model.newBoolVar(
-            `same_day_${assignment.id}_${first}_${second}_${dayOfWeek}`,
-          );
-          const vars = [penalty, ...firstStarts, ...secondStarts];
-          const coeffs = [
-            1,
-            ...firstStarts.map(() => -1),
-            ...secondStarts.map(() => -1),
-          ];
-          model.addLinearConstraint(weightedSum(vars, coeffs), -1, 1);
-          penaltyVars.push(penalty);
-          penaltyWeights.push(SAME_DAY_SESSION_PENALTY);
-        }
-      }
-    }
-
-    for (const session of sessions) {
-      for (const startEntry of session) {
-        const after = xLookup.get(
-          `${assignment.id}:${startEntry.dayOfWeek}:${
-            startEntry.period + startEntry.size
-          }`,
-        );
-        if (!after) continue;
-        const penalty = model.newBoolVar(
-          `adjacent_${assignment.id}_${startEntry.dayOfWeek}_${startEntry.period}_${startEntry.size}`,
-        );
-        model.addLinearConstraint(
-          weightedSum(
-            [penalty, startEntry.variable, after],
-            [1, -1, -1],
-          ),
-          -1,
-          1,
-        );
-        penaltyVars.push(penalty);
-        penaltyWeights.push(ADJACENT_SESSION_PENALTY);
-      }
-    }
-  }
-
-  if (penaltyVars.length > 0) {
-    model.minimize(weightedSum(penaltyVars, penaltyWeights));
+  if (patternPenaltyVars.length > 0) {
+    model.minimize(weightedSum(patternPenaltyVars, patternPenaltyWeights));
   }
 
   const requiredSlots: RequiredSlot[] = [];
@@ -348,12 +374,12 @@ export async function solveWithCpSat(
     for (const slot of requiredSlots) {
       const key = `${classId}:${slot.dayOfWeek}:${slot.period}`;
       if (classBusy.has(key)) continue;
-      const candidates = byClassSlot.get(key) ?? [];
+      const candidates = classSlotVars.get(key) ?? [];
       if (candidates.length === 0) {
         impossible = true;
         break;
       }
-      model.addExactlyOne(candidates.map((entry) => entry.variable));
+      model.addExactlyOne(candidates);
     }
     if (impossible) break;
   }
@@ -365,15 +391,17 @@ export async function solveWithCpSat(
     };
   }
 
+  for (const list of teacherSlotVars.values()) {
+    if (list.length > 1) model.addAtMostOne(list);
+  }
+
   for (const assignment of input.assignments) {
     const demand = Math.max(
       0,
       assignment.weeklyPeriods - assignment.existingPeriods,
     );
-    if (demand <= 0) continue;
-    const assignmentVars = (byAssignment.get(assignment.id) ?? []).map(
-      (entry) => entry.variable,
-    );
+    if (demand <= 0 || isStrictAssignment(assignment)) continue;
+    const assignmentVars = flexibleByAssignment.get(assignment.id) ?? [];
     if (assignmentVars.length < demand) {
       return {
         status: "INFEASIBLE",
@@ -381,22 +409,15 @@ export async function solveWithCpSat(
         message: `Tidak cukup slot untuk ${assignment.classLabel} · ${assignment.subjectName}.`,
       };
     }
-    model.addLinearConstraint(sum(assignmentVars), demand, demand);
-  }
-
-  for (const list of byTeacherSlot.values()) {
-    if (list.length > 1) model.addAtMostOne(list);
-  }
-
-  for (const [assignmentId, assignmentEntries] of byAssignment) {
-    const assignment = input.assignments.find(
-      (item) => item.id === assignmentId,
+    model.addLinearConstraint(
+      sum(assignmentVars.map((entry) => entry.variable)),
+      demand,
+      demand,
     );
-    if (!assignment) continue;
-    if (isStrictAssignment(assignment)) continue;
-    const cap = capFor(assignment, input.maxConsecutive);
+
+    const cap = flexibleCap(input.maxConsecutive);
     const periodsByDay = new Map<number, Map<number, BoolVar>>();
-    for (const entry of assignmentEntries) {
+    for (const entry of assignmentVars) {
       const periodMap = periodsByDay.get(entry.dayOfWeek) ?? new Map();
       periodMap.set(entry.period, entry.variable);
       periodsByDay.set(entry.dayOfWeek, periodMap);
@@ -420,7 +441,7 @@ export async function solveWithCpSat(
         `${placement.assignmentId}:${placement.dayOfWeek}:${placement.period}`,
     ),
   );
-  for (const entry of entries) {
+  for (const entry of flexibleEntries) {
     const key = `${entry.assignment.id}:${entry.dayOfWeek}:${entry.period}`;
     model.addHint(entry.variable, hintKeys.has(key));
   }
@@ -437,6 +458,7 @@ export async function solveWithCpSat(
       numWorkers: 1,
       maxTimeInSeconds: timeLimit,
       randomSeed: 1,
+      stopAfterFirstSolution: patternPenaltyVars.length === 0,
       executor: "direct",
     });
   } catch (error) {
@@ -461,7 +483,10 @@ export async function solveWithCpSat(
           ? "UNKNOWN"
           : "ERROR";
 
-  if (!result.hasSolution || (mappedStatus !== "OPTIMAL" && mappedStatus !== "FEASIBLE")) {
+  if (
+    !result.hasSolution ||
+    (mappedStatus !== "OPTIMAL" && mappedStatus !== "FEASIBLE")
+  ) {
     return {
       status: mappedStatus,
       placements: [],
@@ -476,7 +501,7 @@ export async function solveWithCpSat(
   }
 
   const placements: Placement[] = [];
-  for (const entry of entries) {
+  for (const entry of flexibleEntries) {
     if (result.booleanValue(entry.variable)) {
       placements.push({
         assignment: entry.assignment,
@@ -486,5 +511,39 @@ export async function solveWithCpSat(
     }
   }
 
-  return { status: mappedStatus, placements, wallTimeSeconds };
+  const selectedPatterns: GeneratorSelectedPattern[] = [];
+  for (const strict of strictAssignments) {
+    const chosenOption =
+      strict.options.length === 1
+        ? strict.options[0]
+        : strict.options.find(
+            (option) =>
+              option.optionVariable &&
+              result.booleanValue(option.optionVariable),
+          );
+    if (!chosenOption) continue;
+    selectedPatterns.push({
+      assignmentId: strict.assignment.id,
+      sizes: chosenOption.sizes,
+    });
+    for (const session of chosenOption.sessions) {
+      for (const startEntry of session) {
+        if (!result.booleanValue(startEntry.variable)) continue;
+        for (let offset = 0; offset < startEntry.size; offset += 1) {
+          placements.push({
+            assignment: strict.assignment,
+            dayOfWeek: startEntry.dayOfWeek,
+            period: startEntry.period + offset,
+          });
+        }
+      }
+    }
+  }
+
+  return {
+    status: mappedStatus,
+    placements,
+    selectedPatterns,
+    wallTimeSeconds,
+  };
 }

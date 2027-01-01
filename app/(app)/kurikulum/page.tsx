@@ -7,6 +7,7 @@ import {
   Download,
   Pencil,
   Plus,
+  SlidersHorizontal,
   Trash2,
   TriangleAlert,
   Upload,
@@ -25,7 +26,7 @@ import {
 } from "@/components/ui/card";
 import { ConfirmSubmit } from "@/components/ui/confirm-submit";
 import { EmptyState } from "@/components/ui/empty-state";
-import { Field, Input, Select } from "@/components/ui/form";
+import { Field, Input, Select, Textarea } from "@/components/ui/form";
 import { ModalForm } from "@/components/ui/modal-form";
 import { NavigationSubmitButton } from "@/components/ui/navigation-submit-button";
 import { PageHeader } from "@/components/ui/page-header";
@@ -52,21 +53,84 @@ import {
   listSubjects,
 } from "@/data-access/master";
 import { listSemesterDays } from "@/data-access/semester-days";
+import {
+  listSessionPatternGroups,
+  type SessionPatternGroup,
+} from "@/data-access/session-patterns";
 import { listTimeSlots } from "@/data-access/time-slots";
 import { requirePagePermission } from "@/lib/dal";
 import { buildListHref } from "@/lib/pagination";
+import { formatPattern } from "@/lib/schedule-generator/patterns";
 import { classLabel } from "@/lib/utils";
 import {
   importCurriculum,
   removeClassSubject,
+  removeSessionPattern,
   saveClassSubject,
   saveClassSubjectsBulk,
+  saveSessionPattern,
 } from "./actions";
 
 export const metadata: Metadata = { title: "Kurikulum Kelas" };
 export const dynamic = "force-dynamic";
 
 type SearchParams = Promise<Record<string, string | string[] | undefined>>;
+
+function SessionPatternFields({
+  group,
+}: {
+  group?: SessionPatternGroup;
+}) {
+  const weeklyId = group
+    ? `pattern_weekly_${group.weeklyPeriods}`
+    : "sessionPatternWeekly";
+  const patternsId = group
+    ? `pattern_patterns_${group.weeklyPeriods}`
+    : "sessionPatternPatterns";
+
+  return (
+    <>
+      <input type="hidden" name="mode" value={group ? "edit" : "create"} />
+      <Field
+        label="JP guru"
+        htmlFor={weeklyId}
+        required
+        hint={
+          group
+            ? "JP tidak dapat diubah dari modal ubah. Hapus grup ini lalu tambah JP baru bila perlu."
+            : "Satu JP cukup dibuat sekali; isi semua opsi polanya sekaligus."
+        }
+      >
+        <Input
+          id={weeklyId}
+          name="weeklyPeriods"
+          type="number"
+          min={1}
+          max={40}
+          defaultValue={group?.weeklyPeriods ?? 6}
+          readOnly={Boolean(group)}
+          className={group ? "bg-slate-50" : undefined}
+          required
+        />
+      </Field>
+      <Field
+        label="Pola sesi"
+        htmlFor={patternsId}
+        hint="Satu pola per baris; urutan baris menjadi prioritas pencobaan. Pisahkan ukuran dengan koma atau +, mis. 4,2 atau 4+2. Total tiap pola wajib sama dengan JP guru."
+        required
+      >
+        <Textarea
+          id={patternsId}
+          name="patterns"
+          rows={5}
+          placeholder={"3,3\n4,2\n2,2,2"}
+          defaultValue={group?.patterns.map((sizes) => sizes.join(",")).join("\n") ?? ""}
+          required
+        />
+      </Field>
+    </>
+  );
+}
 
 export default async function CurriculumPage({
   searchParams,
@@ -76,14 +140,26 @@ export default async function CurriculumPage({
   await requirePagePermission("manage:kurikulum");
   const params = await searchParams;
 
-  const [years, activeYear, semesters, activeSemester, subjects] =
-    await Promise.all([
-      listAcademicYears(),
-      getActiveAcademicYear(),
-      listSemesters(),
-      getActiveSemester(),
-      listSubjects(),
-    ]);
+  const [
+    years,
+    activeYear,
+    semesters,
+    activeSemester,
+    subjects,
+    sessionPatternGroups,
+  ] = await Promise.all([
+    listAcademicYears(),
+    getActiveAcademicYear(),
+    listSemesters(),
+    getActiveSemester(),
+    listSubjects(),
+    listSessionPatternGroups(),
+  ]);
+
+  const patternsByWeekly = new Map<number, number[][]>();
+  for (const group of sessionPatternGroups) {
+    patternsByWeekly.set(group.weeklyPeriods, group.patterns);
+  }
 
   const selectedYear =
     years.find((row) => row.id === params.academicYearId) ??
@@ -421,9 +497,30 @@ export default async function CurriculumPage({
                             assignment.sessionSizes.length > 0 ? (
                               <span className="text-slate-400">
                                 {" "}
-                                ({assignment.sessionSizes.join("+")})
+                                (override:{" "}
+                                {formatPattern(assignment.sessionSizes)})
                               </span>
-                            ) : null}
+                            ) : (patternsByWeekly.get(
+                                assignment.weeklyPeriods,
+                              ) ?? []
+                              ).length > 0 ? (
+                              <span className="text-slate-400">
+                                {" "}
+                                (global:{" "}
+                                {(patternsByWeekly.get(
+                                  assignment.weeklyPeriods,
+                                ) ?? []
+                                )
+                                  .map(formatPattern)
+                                  .join(" / ")}
+                                )
+                              </span>
+                            ) : (
+                              <span className="text-slate-400">
+                                {" "}
+                                (fleksibel)
+                              </span>
+                            )}
                           </li>
                         ))}
                       </ul>
@@ -478,15 +575,22 @@ export default async function CurriculumPage({
                             <p className="text-sm text-slate-500">
                               Isi JP untuk guru yang mengampu. Kosongkan atau isi
                               0 bila tidak mengampu. Total JP guru harus sama
-                              dengan JP mapel. Sesi mengatur pembagian blok per
-                              guru, mis. <span className="font-medium">4,2</span>{" "}
-                              berarti dua pertemuan 4 JP dan 2 JP. Kosongkan
-                              untuk pembagian otomatis.
+                              dengan JP mapel. Kolom sesi bersifat opsional:
+                              kosongkan untuk mengikuti{" "}
+                              <span className="font-medium">
+                                Pola Sesi Global
+                              </span>{" "}
+                              sesuai JP guru, atau isi manual untuk override
+                              (mis.{" "}
+                              <span className="font-medium">4,2</span>).
                             </p>
                             {teachers.map((teacher) => {
                               const existing = row.assignments.find(
                                 (assignment) =>
                                   assignment.teacherId === teacher.id,
+                              );
+                              const globalOptions = patternsByWeekly.get(
+                                existing?.weeklyPeriods ?? 0,
                               );
                               return (
                                 <div
@@ -511,15 +615,22 @@ export default async function CurriculumPage({
                                       />
                                     </Field>
                                     <Field
-                                      label="Sesi"
+                                      label="Sesi (opsional)"
                                       htmlFor={`teacher_${teacher.id}_sessions`}
-                                      hint="Mis. 4,2. Total sesi harus sama dengan JP guru."
+                                      hint={
+                                        globalOptions &&
+                                        globalOptions.length > 0
+                                          ? `Otomatis memakai pola global: ${globalOptions
+                                              .map(formatPattern)
+                                              .join(" / ")}. Isi untuk override.`
+                                          : "Otomatis fleksibel karena JP ini belum punya pola global. Isi untuk override."
+                                      }
                                     >
                                       <Input
                                         id={`teacher_${teacher.id}_sessions`}
                                         name={`teacher_${teacher.id}_sessions`}
                                         type="text"
-                                        placeholder="Otomatis"
+                                        placeholder="Otomatis (global)"
                                         defaultValue={
                                           existing?.sessionSizes?.join(",") ?? ""
                                         }
@@ -554,6 +665,121 @@ export default async function CurriculumPage({
           </Table>
         </div>
       )}
+
+      <Card id="pola-sesi" className="scroll-mt-24">
+        <CardHeader className="pb-3">
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+            <div className="space-y-1">
+              <CardTitle className="flex items-center gap-2 text-base">
+                <SlidersHorizontal className="h-4 w-4 text-indigo-500" />
+                Pola Sesi Global
+              </CardTitle>
+              <CardDescription>
+                Opsi pembagian sesi berdasarkan JP guru pada satu assignment
+                kelas-mapel. Satu JP cukup dibuat sekali lalu isi beberapa
+                pola sekaligus, mis. 6 JP berisi 3+3, 4+2, dan 2+2+2. Urutan
+                baris menjadi prioritas pencobaan saat generate; sistem memilih
+                pola yang feasible. JP yang belum memiliki pola akan dijadwalkan
+                fleksibel. Override sesi per guru tetap dapat diisi di modal
+                Ubah JP &amp; Guru.
+              </CardDescription>
+            </div>
+            <ModalForm
+              action={saveSessionPattern}
+              triggerLabel="Tambah Pola"
+              triggerIcon={<Plus className="h-4 w-4" />}
+              triggerVariant="secondary"
+              triggerClassName="shrink-0 self-start whitespace-nowrap"
+              title="Tambah Pola Sesi Global"
+              description="Tentukan JP guru sekali, lalu isi semua opsi pola satu per baris."
+              submitLabel="Tambah Pola"
+              pendingText="Menambahkan..."
+              size="lg"
+            >
+              <SessionPatternFields />
+            </ModalForm>
+          </div>
+        </CardHeader>
+        <CardContent>
+          {sessionPatternGroups.length === 0 ? (
+            <Alert variant="info">
+              Belum ada pola sesi global. Assignment guru yang tidak memiliki
+              override sesi akan dijadwalkan fleksibel (dibatasi jam berurutan
+              pada opsi generate).
+            </Alert>
+          ) : (
+            <Table containerClassName={TABLE_SCROLL_CLASS}>
+              <TableHeader sticky>
+                <TableRow>
+                  <TableHead>JP guru</TableHead>
+                  <TableHead>Opsi pola sesi (urut prioritas)</TableHead>
+                  <TableHead className="text-right">Aksi</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {sessionPatternGroups.map((group) => (
+                  <TableRow key={group.weeklyPeriods}>
+                    <TableCell>
+                      <Badge variant="primary">
+                        {group.weeklyPeriods} JP
+                      </Badge>
+                    </TableCell>
+                    <TableCell>
+                      <ol className="flex flex-wrap gap-1.5">
+                        {group.patterns.map((sizes, index) => (
+                          <li key={`${group.weeklyPeriods}-${sizes.join("-")}`}>
+                            <Badge variant={index === 0 ? "primary" : "neutral"}>
+                              {formatPattern(sizes)}
+                            </Badge>
+                          </li>
+                        ))}
+                      </ol>
+                    </TableCell>
+                    <TableCell>
+                      <div className="flex flex-wrap justify-end gap-1">
+                        <ModalForm
+                          action={saveSessionPattern}
+                          triggerLabel="Ubah"
+                          triggerIcon={<Pencil className="h-3.5 w-3.5" />}
+                          triggerVariant="ghost"
+                          triggerSize="sm"
+                          title={`Ubah Pola Sesi · ${group.weeklyPeriods} JP`}
+                          description="Ubah seluruh opsi pola untuk JP ini. Satu pola per baris; urutan baris menjadi prioritas."
+                          submitLabel="Simpan Pola"
+                          size="lg"
+                        >
+                          <SessionPatternFields group={group} />
+                        </ModalForm>
+                        <form action={removeSessionPattern}>
+                          <input
+                            type="hidden"
+                            name="weeklyPeriods"
+                            value={group.weeklyPeriods}
+                          />
+                          <input
+                            type="hidden"
+                            name="returnTo"
+                            value={returnTo}
+                          />
+                          <ConfirmSubmit
+                            variant="ghost"
+                            size="sm"
+                            className="text-red-600 hover:bg-red-50 hover:text-red-700"
+                            message={`Hapus semua pola untuk ${group.weeklyPeriods} JP? Assignment yang memakai override tetap aman.`}
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                            Hapus
+                          </ConfirmSubmit>
+                        </form>
+                      </div>
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          )}
+        </CardContent>
+      </Card>
     </div>
   );
 }

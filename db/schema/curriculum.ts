@@ -42,6 +42,34 @@ export const classSubjects = pgTable(
   ],
 );
 
+export const sessionPatterns = pgTable(
+  "session_patterns",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    weeklyPeriods: smallint("weekly_periods").notNull(),
+    sizes: smallint("sizes").array().notNull(),
+    sortOrder: smallint("sort_order").notNull().default(0),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("uq_session_pattern").on(t.weeklyPeriods, t.sizes),
+    index("idx_session_patterns_weekly").on(t.weeklyPeriods),
+    check(
+      "chk_session_pattern_weekly_periods",
+      sql`${t.weeklyPeriods} BETWEEN 1 AND 40`,
+    ),
+    check(
+      "chk_session_pattern_sizes_length",
+      sql`array_length(${t.sizes}, 1) BETWEEN 1 AND 40`,
+    ),
+  ],
+);
+
 export const teachingAssignments = pgTable(
   "teaching_assignments",
   {

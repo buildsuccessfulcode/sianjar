@@ -11,8 +11,13 @@ import {
   updateClassSubject,
 } from "@/data-access/curriculum";
 import { listClasses, listSubjects } from "@/data-access/master";
+import {
+  createSessionPatternGroup,
+  deleteSessionPatternGroup,
+  updateSessionPatternGroup,
+} from "@/data-access/session-patterns";
 import { assertPermission } from "@/lib/dal";
-import { errorMessage } from "@/lib/errors";
+import { errorMessage, ValidationError } from "@/lib/errors";
 import {
   MAX_CURRICULUM_IMPORT_FILE_SIZE,
   normalizeClassLabel,
@@ -25,6 +30,7 @@ import {
   classSubjectSchema,
   classSubjectsBulkSchema,
   classSubjectUpdateSchema,
+  sessionPatternGroupSchema,
 } from "@/lib/validators/curriculum";
 import type { ActionState } from "@/lib/validators/common";
 
@@ -311,4 +317,63 @@ export async function removeClassSubject(formData: FormData) {
   }
   revalidate();
   redirect(redirectWithFlash(formData, PATH, "success", "Mapel kelas dihapus."));
+}
+
+export async function saveSessionPattern(
+  _state: ActionState,
+  formData: FormData,
+): Promise<ActionState> {
+  const mode = String(formData.get("mode") ?? "create");
+  try {
+    const user = await assertPermission("manage:kurikulum");
+    const parsed = sessionPatternGroupSchema.safeParse({
+      weeklyPeriods: formData.get("weeklyPeriods"),
+      patterns: formData.get("patterns"),
+    });
+    if (!parsed.success) {
+      return {
+        status: "error",
+        message:
+          parsed.error.issues[0]?.message ?? "Periksa kembali pola sesi.",
+        fieldErrors: parsed.error.flatten().fieldErrors,
+      };
+    }
+    if (mode === "edit") {
+      await updateSessionPatternGroup(parsed.data, user.id);
+    } else {
+      await createSessionPatternGroup(parsed.data, user.id);
+    }
+  } catch (error) {
+    return { status: "error", message: errorMessage(error) };
+  }
+
+  revalidate();
+  return {
+    status: "success",
+    message:
+      mode === "edit"
+        ? "Pola sesi JP diperbarui."
+        : "Pola sesi JP ditambahkan.",
+  };
+}
+
+export async function removeSessionPattern(formData: FormData) {
+  const weeklyPeriods = Number(formData.get("weeklyPeriods"));
+  try {
+    const user = await assertPermission("manage:kurikulum");
+    if (
+      !Number.isInteger(weeklyPeriods) ||
+      weeklyPeriods < 1 ||
+      weeklyPeriods > 40
+    ) {
+      throw new ValidationError("JP pola sesi tidak valid.");
+    }
+    await deleteSessionPatternGroup(weeklyPeriods, user.id);
+  } catch (error) {
+    redirect(redirectWithFlash(formData, PATH, "error", errorMessage(error)));
+  }
+  revalidate();
+  redirect(
+    redirectWithFlash(formData, PATH, "success", "Pola sesi JP dihapus."),
+  );
 }

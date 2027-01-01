@@ -948,6 +948,68 @@ export async function deleteSchedule(id: string, actorId: string) {
   });
 }
 
+export async function clearSemesterSchedules(
+  semesterId: string,
+  actorId: string,
+) {
+  const db = getDbPool();
+  return db.transaction(async (tx) => {
+    const [semester] = await tx
+      .select({ id: semesters.id })
+      .from(semesters)
+      .where(and(eq(semesters.id, semesterId), isNull(semesters.deletedAt)))
+      .limit(1);
+    if (!semester) throw new NotFoundError("Semester tidak ditemukan.");
+
+    const activeRows = await tx
+      .select({ id: schedules.id })
+      .from(schedules)
+      .where(
+        and(
+          eq(schedules.semesterId, semesterId),
+          eq(schedules.isActive, true),
+          isNull(schedules.deletedAt),
+        ),
+      );
+    if (activeRows.length === 0) return { deleted: 0 };
+
+    const journalRows = await tx
+      .select({ scheduleId: journals.scheduleId })
+      .from(journals)
+      .where(
+        inArray(
+          journals.scheduleId,
+          activeRows.map((row) => row.id),
+        ),
+      )
+      .groupBy(journals.scheduleId);
+    if (journalRows.length > 0) {
+      throw new ConflictError(
+        `Jadwal tidak dapat dikosongkan karena ${journalRows.length} jadwal sudah memiliki jurnal. Hapus hanya jadwal yang belum berjurnal atau gunakan editor untuk menyesuaikan slot.`,
+      );
+    }
+
+    await tx
+      .update(schedules)
+      .set({ isActive: false, deletedAt: new Date(), updatedAt: new Date() })
+      .where(
+        and(
+          eq(schedules.semesterId, semesterId),
+          eq(schedules.isActive, true),
+          isNull(schedules.deletedAt),
+        ),
+      );
+    await writeAudit(tx, {
+      actorId,
+      action: "schedule.delete_all",
+      entityType: "semester",
+      entityId: semesterId,
+      payload: { semesterId, deleted: activeRows.length },
+    });
+    return { deleted: activeRows.length };
+  });
+}
+
 export async function getTodaySchedulesForTeacher(
   teacherId: string,
   date = todayInJakarta(),

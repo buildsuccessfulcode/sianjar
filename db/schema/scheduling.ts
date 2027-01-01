@@ -120,18 +120,12 @@ export const schedules = pgTable(
     deletedAt: timestamp("deleted_at", { withTimezone: true }),
   },
   (t) => [
-    uniqueIndex("uq_schedule_teacher_slot").on(
-      t.semesterId,
-      t.teacherId,
-      t.dayOfWeek,
-      t.periodStart,
-    ),
-    uniqueIndex("uq_schedule_class_slot").on(
-      t.semesterId,
-      t.classId,
-      t.dayOfWeek,
-      t.periodStart,
-    ),
+    uniqueIndex("uq_schedule_teacher_slot")
+      .on(t.semesterId, t.teacherId, t.dayOfWeek, t.periodStart)
+      .where(sql`${t.deletedAt} IS NULL AND ${t.isActive} = true`),
+    uniqueIndex("uq_schedule_class_slot")
+      .on(t.semesterId, t.classId, t.dayOfWeek, t.periodStart)
+      .where(sql`${t.deletedAt} IS NULL AND ${t.isActive} = true`),
     index("idx_schedules_teacher_sem_day").on(
       t.teacherId,
       t.semesterId,
@@ -228,6 +222,26 @@ export const scheduleRuns = pgTable(
     index("idx_schedule_runs_semester_status").on(t.semesterId, t.status),
     index("idx_schedule_runs_created").on(t.createdAt),
   ],
+);
+
+export const scheduleGenerationErrors = pgTable(
+  "schedule_generation_errors",
+  {
+    semesterId: uuid("semester_id")
+      .primaryKey()
+      .references(() => semesters.id, { onDelete: "cascade" }),
+    message: text("message").notNull(),
+    options: jsonb("options"),
+    createdBy: uuid("created_by")
+      .notNull()
+      .references(() => users.id),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
 );
 
 export const semesterCalendarEvents = pgTable(
