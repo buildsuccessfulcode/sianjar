@@ -65,9 +65,73 @@ const roleLabels: Record<Role, string> = {
   WAKA_KURIKULUM: "Waka Kurikulum",
 };
 
+const teacherNavItems: NavItem[] = [
+  {
+    href: "/dashboard",
+    label: "Hari Ini",
+    icon: <LayoutDashboard className="h-5 w-5" />,
+    show: () => true,
+  },
+  {
+    href: "/jadwal",
+    label: "Jadwal",
+    icon: <CalendarDays className="h-5 w-5" />,
+    show: (roles) => hasPermission(roles, "read:jadwal_own"),
+  },
+  {
+    href: "/jurnal",
+    label: "Jurnal",
+    icon: <NotebookPen className="h-5 w-5" />,
+    show: () => true,
+  },
+  {
+    href: "/nilai",
+    label: "Nilai",
+    icon: <ClipboardCheck className="h-5 w-5" />,
+    show: (roles) => hasPermission(roles, "read:nilai_own"),
+  },
+  {
+    href: "/rekap/absensi",
+    label: "Rekap Absensi",
+    icon: <ClipboardList className="h-5 w-5" />,
+    show: () => true,
+  },
+];
+
+const teacherSections: NavSection[] = [
+  { title: "Menu", items: teacherNavItems },
+];
+
+const commonMobileTabs: NavItem[] = [
+  {
+    href: "/dashboard",
+    label: "Dashboard",
+    icon: <LayoutDashboard className="h-5 w-5" />,
+    show: () => true,
+  },
+  {
+    href: "/jadwal",
+    label: "Jadwal",
+    icon: <CalendarDays className="h-5 w-5" />,
+    show: (roles) => hasPermission(roles, "read:jadwal_own"),
+  },
+  {
+    href: "/jurnal",
+    label: "Jurnal",
+    icon: <NotebookPen className="h-5 w-5" />,
+    show: () => true,
+  },
+  {
+    href: "/nilai",
+    label: "Nilai",
+    icon: <ClipboardCheck className="h-5 w-5" />,
+    show: (roles) => hasPermission(roles, "read:nilai_own"),
+  },
+];
+
 const sections: NavSection[] = [
   {
-    title: "Menu",
+    title: "Operasional",
     items: [
       {
         href: "/dashboard",
@@ -76,22 +140,10 @@ const sections: NavSection[] = [
         show: () => true,
       },
       {
-        href: "/jadwal",
-        label: "Jadwal Mengajar",
-        icon: <CalendarDays className="h-5 w-5" />,
-        show: (roles) => hasPermission(roles, "read:jadwal_own"),
-      },
-      {
         href: "/jurnal",
-        label: "Jurnal",
+        label: "Monitoring Jurnal",
         icon: <NotebookPen className="h-5 w-5" />,
-        show: () => true,
-      },
-      {
-        href: "/nilai",
-        label: "Penilaian",
-        icon: <ClipboardCheck className="h-5 w-5" />,
-        show: (roles) => hasPermission(roles, "read:nilai_own"),
+        show: (roles) => hasPermission(roles, "read:jurnal_all"),
       },
       {
         href: "/rekap/absensi",
@@ -102,14 +154,32 @@ const sections: NavSection[] = [
     ],
   },
   {
-    title: "Kurikulum",
+    title: "Akademik",
     collapsible: true,
     items: [
       {
+        href: "/kalender-akademik",
+        label: "Kalender Akademik",
+        icon: <CalendarOff className="h-5 w-5" />,
+        show: (roles) => hasPermission(roles, "manage:kalender_akademik"),
+      },
+      {
+        href: "/jadwal/jam",
+        label: "Susunan Jam",
+        icon: <SlidersHorizontal className="h-5 w-5" />,
+        show: (roles) => hasPermission(roles, "manage:jadwal"),
+      },
+      {
         href: "/kurikulum",
-        label: "Kurikulum Kelas",
+        label: "Kurikulum",
         icon: <BookOpenCheck className="h-5 w-5" />,
         show: (roles) => hasPermission(roles, "manage:kurikulum"),
+      },
+      {
+        href: "/jadwal",
+        label: "Jadwal & Editor",
+        icon: <CalendarDays className="h-5 w-5" />,
+        show: (roles) => hasPermission(roles, "manage:jadwal"),
       },
       {
         href: "/jadwal/generate",
@@ -117,11 +187,17 @@ const sections: NavSection[] = [
         icon: <Sparkles className="h-5 w-5" />,
         show: (roles) => hasPermission(roles, "manage:jadwal"),
       },
+    ],
+  },
+  {
+    title: "Penilaian",
+    collapsible: true,
+    items: [
       {
-        href: "/kalender-akademik",
-        label: "Kalender Akademik",
-        icon: <CalendarOff className="h-5 w-5" />,
-        show: (roles) => hasPermission(roles, "manage:kalender_akademik"),
+        href: "/nilai/kategori",
+        label: "Kategori Nilai",
+        icon: <Tags className="h-5 w-5" />,
+        show: (roles) => hasPermission(roles, "manage:assessment_categories"),
       },
       {
         href: "/nilai/skema",
@@ -130,33 +206,15 @@ const sections: NavSection[] = [
         show: (roles) => hasPermission(roles, "manage:grading_scheme"),
       },
       {
-        href: "/nilai/kategori",
-        label: "Kategori Nilai",
-        icon: <Tags className="h-5 w-5" />,
-        show: (roles) => hasPermission(roles, "manage:assessment_categories"),
-      },
-      {
-        href: "/guru-mapel",
-        label: "Mapping Guru–Mapel",
-        icon: <Link2 className="h-5 w-5" />,
-        show: (roles) => hasPermission(roles, "manage:mapping_guru_mapel"),
-      },
-      {
-        href: "/promosi",
-        label: "Naik Kelas",
-        icon: <Shuffle className="h-5 w-5" />,
-        show: (roles) => hasPermission(roles, "manage:promotion_rules"),
-      },
-      {
-        href: "/audit",
-        label: "Audit Log",
-        icon: <History className="h-5 w-5" />,
-        show: (roles) => hasPermission(roles, "read:audit_log"),
+        href: "/nilai",
+        label: "Daftar & Finalisasi Nilai",
+        icon: <ClipboardCheck className="h-5 w-5" />,
+        show: (roles) => hasPermission(roles, "read:nilai_own"),
       },
     ],
   },
   {
-    title: "Data Master",
+    title: "Master & Sistem",
     collapsible: true,
     items: [
       {
@@ -201,11 +259,30 @@ const sections: NavSection[] = [
         icon: <ClipboardList className="h-5 w-5" />,
         show: (roles) => hasPermission(roles, "manage:master_data"),
       },
+      {
+        href: "/guru-mapel",
+        label: "Mapping Guru–Mapel",
+        icon: <Link2 className="h-5 w-5" />,
+        show: (roles) => hasPermission(roles, "manage:mapping_guru_mapel"),
+      },
+      {
+        href: "/promosi",
+        label: "Naik Kelas",
+        icon: <Shuffle className="h-5 w-5" />,
+        show: (roles) => hasPermission(roles, "manage:promotion_rules"),
+      },
+      {
+        href: "/audit",
+        label: "Audit Log",
+        icon: <History className="h-5 w-5" />,
+        show: (roles) => hasPermission(roles, "read:audit_log"),
+      },
     ],
   },
 ];
 
 const pageTitles: Record<string, string> = {
+  "/dashboard": "Dashboard",
   "/jadwal/jam": "Susunan Jam",
   "/jadwal/generate": "Generate Jadwal",
   "/kurikulum": "Kurikulum Kelas",
@@ -484,13 +561,19 @@ export function AppShell({
   const [openSections, setOpenSections] = useState<Record<string, boolean>>({});
   const [userMenuOpen, setUserMenuOpen] = useState(false);
   const userMenuRef = useRef<HTMLDivElement>(null);
+  const isTeacherOnly =
+    user.roles.length > 0 && user.roles.every((role) => role === "GURU");
+  const activeSections = isTeacherOnly ? teacherSections : sections;
 
-  const visibleSections = sections
+  const visibleSections = activeSections
     .map((section) => ({
       ...section,
       items: section.items.filter((item) => item.show(user.roles)),
     }))
     .filter((section) => section.items.length > 0);
+  const mobileTabs = (
+    isTeacherOnly ? teacherNavItems.slice(0, 4) : commonMobileTabs
+  ).filter((item) => item.show(user.roles));
 
   const activeItem = visibleSections
     .flatMap((section) => section.items)
@@ -500,6 +583,21 @@ export function AppShell({
   const label = user.roles.map((role) => roleLabels[role]).join(" · ");
   const pageTitle = pageTitles[pathname] ?? activeItem?.label ?? "Dashboard";
   const help = resolvePageHelp(pathname, activeItem);
+
+  useEffect(() => {
+    if (!open) return;
+
+    const originalOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    function handleKey(event: KeyboardEvent) {
+      if (event.key === "Escape") setOpen(false);
+    }
+    document.addEventListener("keydown", handleKey);
+    return () => {
+      document.body.style.overflow = originalOverflow;
+      document.removeEventListener("keydown", handleKey);
+    };
+  }, [open]);
 
   useEffect(() => {
     if (!userMenuOpen) return;
@@ -619,18 +717,22 @@ export function AppShell({
       <aside
         className={cn(
           "fixed inset-y-0 left-0 z-30 hidden flex-col border-r border-slate-200 bg-white transition-[width] duration-300 lg:flex",
-          collapsed ? "w-20" : "w-72",
+          isTeacherOnly
+            ? "lg:w-60"
+            : collapsed
+              ? "lg:w-20"
+              : "lg:w-60",
         )}
       >
         <div
           className={cn(
             "flex h-[72px] shrink-0 items-center border-b border-slate-200",
-            collapsed ? "justify-center px-0" : "px-6",
+            !isTeacherOnly && collapsed ? "justify-center px-0" : "px-5",
           )}
         >
-          <Brand collapsed={collapsed} />
+          <Brand collapsed={!isTeacherOnly && collapsed} />
         </div>
-        {renderNav(collapsed)}
+        {renderNav(!isTeacherOnly && collapsed)}
       </aside>
 
       {open ? (
@@ -641,7 +743,12 @@ export function AppShell({
             className="absolute inset-0 bg-slate-900/40 backdrop-blur-[1px]"
             onClick={() => setOpen(false)}
           />
-          <aside className="relative flex h-full w-72 max-w-[85vw] flex-col bg-white shadow-xl">
+          <aside
+            role="dialog"
+            aria-modal="true"
+            aria-label="Menu navigasi"
+            className="relative flex h-full w-72 max-w-[85vw] flex-col bg-white shadow-xl"
+          >
             <div className="flex h-[72px] shrink-0 items-center justify-between border-b border-slate-200 px-5">
               <Brand />
               <Button
@@ -696,30 +803,26 @@ export function AppShell({
       <div
         className={cn(
           "transition-[padding] duration-300",
-          collapsed ? "lg:pl-20" : "lg:pl-72",
+          isTeacherOnly
+            ? "lg:pl-60"
+            : collapsed
+              ? "lg:pl-20"
+              : "lg:pl-60",
         )}
       >
         <header className="sticky top-0 z-20 flex h-[72px] items-center gap-3 border-b border-slate-200 bg-white px-4 sm:px-6">
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon"
-            className="lg:hidden"
-            aria-label="Buka menu"
-            onClick={() => setOpen(true)}
-          >
-            <Menu className="h-5 w-5" />
-          </Button>
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon"
-            className="hidden border border-slate-200 text-slate-500 hover:bg-slate-50 hover:text-slate-700 lg:inline-flex"
-            aria-label={collapsed ? "Perluas menu" : "Ringkas menu"}
-            onClick={() => setCollapsed((value) => !value)}
-          >
-            <Menu className="h-5 w-5" />
-          </Button>
+          {!isTeacherOnly ? (
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              className="hidden border border-slate-200 text-slate-500 hover:bg-slate-50 hover:text-slate-700 lg:inline-flex"
+              aria-label={collapsed ? "Perluas menu" : "Ringkas menu"}
+              onClick={() => setCollapsed((value) => !value)}
+            >
+              <Menu className="h-5 w-5" />
+            </Button>
+          ) : null}
 
           <div className="min-w-0 flex-1">
             <p className="text-[11px] font-medium uppercase tracking-wider text-slate-400">
@@ -797,11 +900,72 @@ export function AppShell({
 
         <main
           id="main-content"
-          className="mx-auto w-full max-w-[1600px] px-3 py-6 sm:px-4 lg:px-6 lg:py-8"
+          className="mx-auto w-full max-w-[1600px] px-3 pb-28 pt-6 sm:px-4 lg:px-6 lg:pb-8 lg:pt-8"
         >
           {children}
         </main>
       </div>
+
+      <nav
+        aria-label="Navigasi utama"
+        className="fixed inset-x-0 bottom-0 z-30 border-t border-slate-200 bg-white/95 pb-[env(safe-area-inset-bottom)] backdrop-blur lg:hidden"
+      >
+        <ul className="grid grid-cols-5">
+          {mobileTabs.map((item) => {
+            const active = isActive(pathname, item.href);
+            return (
+              <li key={item.href}>
+                <Link
+                  href={item.href}
+                  aria-current={active ? "page" : undefined}
+                  className={cn(
+                    "flex min-h-14 flex-col items-center justify-center gap-0.5 px-1 py-2 text-[11px] font-medium transition-colors",
+                    active
+                      ? "text-indigo-600"
+                      : "text-slate-500 hover:text-slate-800",
+                  )}
+                >
+                  <span
+                    className={cn(
+                      "flex h-7 w-7 items-center justify-center rounded-full",
+                      active
+                        ? "bg-indigo-50 text-indigo-600"
+                        : "text-slate-400",
+                    )}
+                  >
+                    {item.icon}
+                  </span>
+                  {item.label}
+                </Link>
+              </li>
+            );
+          })}
+          <li>
+            <button
+              type="button"
+              onClick={() => setOpen(true)}
+              aria-expanded={open}
+              aria-haspopup="dialog"
+              className={cn(
+                "flex min-h-14 w-full flex-col items-center justify-center gap-0.5 px-1 py-2 text-[11px] font-medium transition-colors",
+                open
+                  ? "text-indigo-600"
+                  : "text-slate-500 hover:text-slate-800",
+              )}
+            >
+              <span
+                className={cn(
+                  "flex h-7 w-7 items-center justify-center rounded-full",
+                  open ? "bg-indigo-50 text-indigo-600" : "text-slate-400",
+                )}
+              >
+                <Menu className="h-5 w-5" />
+              </span>
+              Menu
+            </button>
+          </li>
+        </ul>
+      </nav>
     </div>
   );
 }

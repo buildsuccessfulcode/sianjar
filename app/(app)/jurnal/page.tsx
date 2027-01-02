@@ -286,7 +286,7 @@ export default async function JournalListPage({
                         })}{" "}
                         (Jam {row.periodStart})
                       </span>
-                      <Badge variant="danger">Belum</Badge>
+                      <Badge variant="pending">Belum diisi</Badge>
                     </li>
                   ))}
                 </ul>

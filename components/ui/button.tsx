@@ -13,7 +13,7 @@ export const buttonVariants = cva(
         secondary:
           "border border-slate-300 bg-white text-slate-700 shadow-sm hover:bg-slate-50",
         ghost: "text-slate-600 hover:bg-slate-100 hover:text-slate-900",
-        danger: "bg-red-600 text-white shadow-sm hover:bg-red-700",
+        danger: "bg-rose-600 text-white shadow-sm hover:bg-rose-700",
         success: "bg-emerald-600 text-white shadow-sm hover:bg-emerald-700",
       },
       size: {

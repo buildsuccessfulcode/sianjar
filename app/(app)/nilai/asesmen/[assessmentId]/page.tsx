@@ -131,40 +131,63 @@ export default async function AssessmentGradePage({
             <input type="hidden" name="classId" value={detail.assessment.classId} />
             <input type="hidden" name="subjectId" value={detail.assessment.subjectId} />
 
-            <Table containerClassName={TABLE_SCROLL_CLASS}>
+            <Table
+              containerClassName={TABLE_SCROLL_CLASS}
+              className="min-w-0 sm:min-w-[560px]"
+            >
               <TableHeader sticky>
                 <TableRow>
-                  <TableHead>Siswa</TableHead>
+                  <TableHead className="sticky left-0 z-20 bg-slate-50">
+                    Siswa
+                  </TableHead>
                   <TableHead>Nilai</TableHead>
-                  <TableHead>Catatan</TableHead>
+                  <TableHead className="hidden sm:table-cell">Catatan</TableHead>
                   <TableHead>Status</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
                 {detail.students.map((student) => {
                   const entry = entryByStudent.get(student.id);
+                  const normalized =
+                    entry?.score !== null && entry?.score !== undefined
+                      ? (entry.score / detail.assessment.maxScore) * 100
+                      : null;
+                  const belowKktp =
+                    normalized !== null &&
+                    detail.kktp !== null &&
+                    normalized < detail.kktp;
                   return (
                     <TableRow key={student.id}>
-                      <TableCell>
+                      <TableCell className="sticky left-0 z-10 bg-white">
                         <p className="font-medium text-slate-900">
                           {student.name}
                         </p>
-                        <p className="text-xs text-slate-500">{student.nisn}</p>
+                        <p className="font-mono text-xs tabular-nums text-slate-500">
+                          {student.nisn}
+                        </p>
                       </TableCell>
-                      <TableCell className="w-32">
+                      <TableCell
+                        className={
+                          belowKktp
+                            ? "w-32 bg-rose-50/60 font-semibold text-rose-700"
+                            : "w-32"
+                        }
+                      >
                         <Input
                           id={`score_${student.id}`}
                           name={`score_${student.id}`}
                           type="number"
+                          inputMode="decimal"
                           min={0}
                           max={detail.assessment.maxScore}
                           step="0.01"
                           defaultValue={entry?.score ?? ""}
                           disabled={!detail.editable}
                           aria-label={`Nilai ${student.name}`}
+                          className="tabular-nums"
                         />
                       </TableCell>
-                      <TableCell>
+                      <TableCell className="hidden sm:table-cell">
                         <Textarea
                           id={`note_${student.id}`}
                           name={`note_${student.id}`}

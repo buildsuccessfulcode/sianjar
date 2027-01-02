@@ -4,6 +4,7 @@ import { useState } from "react";
 
 import { Alert } from "@/components/ui/alert";
 import { Field, Input, Select } from "@/components/ui/form";
+import { cn } from "@/lib/utils";
 
 export type AssessmentModeValue = "FORMATIF" | "SUMATIF";
 
@@ -80,41 +81,85 @@ export function AssessmentFields({
       <input type="hidden" name="subjectId" value={subjectId} />
       {assessment ? <input type="hidden" name="id" value={assessment.id} /> : null}
 
-      <div className="grid gap-4 sm:grid-cols-2">
-        <Field label="Mode" htmlFor="mode" required>
-          <Select
-            id="mode"
-            name="mode"
-            value={mode}
-            onChange={(event) =>
-              handleModeChange(event.target.value as AssessmentModeValue)
-            }
-            required
+      <fieldset className="space-y-1.5">
+        <legend className="text-sm font-medium text-slate-700">
+          Mode <span className="ml-0.5 text-rose-600">*</span>
+        </legend>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <label
+            className={cn(
+              "flex cursor-pointer items-start gap-3 rounded-xl border p-3 transition",
+              mode === "FORMATIF"
+                ? "border-blue-300 bg-blue-50 ring-1 ring-blue-200"
+                : "border-slate-200 bg-white hover:bg-slate-50",
+            )}
           >
-            <option value="FORMATIF">Formatif</option>
-            <option value="SUMATIF">Sumatif</option>
-          </Select>
-        </Field>
-        <Field label="Kategori" htmlFor="categoryId" required>
-          <Select
-            id="categoryId"
-            name="categoryId"
-            value={categoryId}
-            onChange={(event) => setCategoryId(event.target.value)}
-            disabled={filteredCategories.length === 0}
-            required
+            <input
+              type="radio"
+              name="mode"
+              value="FORMATIF"
+              checked={mode === "FORMATIF"}
+              onChange={() => handleModeChange("FORMATIF")}
+              className="mt-0.5 h-4 w-4 accent-blue-600"
+              required
+            />
+            <span className="min-w-0">
+              <span className="block text-sm font-semibold text-slate-900">
+                Formatif
+              </span>
+              <span className="block text-xs text-slate-500">
+                Umpan balik pembelajaran: tugas, kuis, praktik, proyek.
+              </span>
+            </span>
+          </label>
+          <label
+            className={cn(
+              "flex cursor-pointer items-start gap-3 rounded-xl border p-3 transition",
+              mode === "SUMATIF"
+                ? "border-purple-300 bg-purple-50 ring-1 ring-purple-200"
+                : "border-slate-200 bg-white hover:bg-slate-50",
+            )}
           >
-            {filteredCategories.length === 0 ? (
-              <option value="">Belum ada kategori</option>
-            ) : null}
-            {filteredCategories.map((category) => (
-              <option key={category.id} value={category.id}>
-                {category.name}
-              </option>
-            ))}
-          </Select>
-        </Field>
-      </div>
+            <input
+              type="radio"
+              name="mode"
+              value="SUMATIF"
+              checked={mode === "SUMATIF"}
+              onChange={() => handleModeChange("SUMATIF")}
+              className="mt-0.5 h-4 w-4 accent-purple-600"
+              required
+            />
+            <span className="min-w-0">
+              <span className="block text-sm font-semibold text-slate-900">
+                Sumatif
+              </span>
+              <span className="block text-xs text-slate-500">
+                Laporan capaian: ulangan harian, ASTS, ASAT.
+              </span>
+            </span>
+          </label>
+        </div>
+      </fieldset>
+
+      <Field label="Kategori" htmlFor="categoryId" required>
+        <Select
+          id="categoryId"
+          name="categoryId"
+          value={categoryId}
+          onChange={(event) => setCategoryId(event.target.value)}
+          disabled={filteredCategories.length === 0}
+          required
+        >
+          {filteredCategories.length === 0 ? (
+            <option value="">Belum ada kategori</option>
+          ) : null}
+          {filteredCategories.map((category) => (
+            <option key={category.id} value={category.id}>
+              {category.name}
+            </option>
+          ))}
+        </Select>
+      </Field>
 
       {filteredCategories.length === 0 ? (
         <Alert variant="warning" title={`Belum ada kategori ${mode.toLowerCase()}`}>

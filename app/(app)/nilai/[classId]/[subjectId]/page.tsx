@@ -13,6 +13,8 @@ import {
 } from "lucide-react";
 
 import { AssessmentFields } from "@/components/domain/assessment-fields";
+import { GradeRecapTable } from "@/components/domain/grade-recap-table";
+import { UnlockGradesForm } from "@/components/domain/unlock-grades-form";
 import { ActionForm } from "@/components/ui/action-form";
 import { Alert } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
@@ -26,12 +28,10 @@ import {
 } from "@/components/ui/card";
 import { ConfirmSubmit } from "@/components/ui/confirm-submit";
 import { EmptyState } from "@/components/ui/empty-state";
-import { Field, Input } from "@/components/ui/form";
 import { ModalForm } from "@/components/ui/modal-form";
 import { PageHeader } from "@/components/ui/page-header";
 import { StatCard } from "@/components/ui/stat-card";
 import {
-  TABLE_SCROLL_CLASS,
   Table,
   TableBody,
   TableCell,
@@ -167,6 +167,25 @@ export default async function GradingScopePage({
           </>
         }
       />
+
+      {summary.overallStatus !== "NONE" ? (
+        <Alert
+          variant={
+            summary.overallStatus === "LOCKED"
+              ? "danger"
+              : summary.overallStatus === "FINAL"
+                ? "success"
+                : "warning"
+          }
+          title={`Status nilai: ${FINAL_GRADE_STATUS_LABELS[summary.overallStatus]}`}
+        >
+          {summary.overallStatus === "LOCKED"
+            ? "Nilai sudah dikunci. Perubahan hanya dapat dilakukan setelah Admin membuka kunci dengan alasan."
+            : summary.overallStatus === "FINAL"
+              ? "Nilai sudah difinalisasi dan disimpan sebagai snapshot rapor."
+              : "Nilai masih berupa draf dan dapat diubah."}
+        </Alert>
+      ) : null}
 
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <StatCard
@@ -335,7 +354,9 @@ export default async function GradingScopePage({
                 <TableRow key={assessment.id}>
                   <TableCell>
                     <Badge
-                      variant={assessment.mode === "FORMATIF" ? "info" : "primary"}
+                      variant={
+                        assessment.mode === "FORMATIF" ? "blue" : "purple"
+                      }
                     >
                       {ASSESSMENT_MODE_LABELS[assessment.mode]}
                     </Badge>
@@ -451,81 +472,10 @@ export default async function GradingScopePage({
           </CardDescription>
         </CardHeader>
         <CardContent>
-          {summary.rows.length === 0 ? (
-            <p className="text-sm text-slate-500">
-              Belum ada siswa aktif pada kelas ini.
-            </p>
-          ) : (
-            <Table containerClassName={TABLE_SCROLL_CLASS}>
-              <TableHeader sticky>
-                <TableRow>
-                  <TableHead>Siswa</TableHead>
-                  <TableHead>Formatif</TableHead>
-                  <TableHead>Sumatif</TableHead>
-                  <TableHead>Absensi</TableHead>
-                  <TableHead>Nilai akhir</TableHead>
-                  <TableHead>Status</TableHead>
-                  <TableHead>Keterangan</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {summary.rows.map((row) => {
-                  const present = Math.max(
-                    row.attendance.totalSessions -
-                      row.attendance.alpa -
-                      row.attendance.sakit -
-                      row.attendance.izin -
-                      row.attendance.dispensasi,
-                    0,
-                  );
-                  return (
-                    <TableRow key={row.studentId}>
-                      <TableCell>
-                        <p className="font-medium text-slate-900">
-                          {row.studentName}
-                        </p>
-                        <p className="text-xs text-slate-500">{row.nisn}</p>
-                      </TableCell>
-                      <TableCell>{scoreText(row.formativeScore)}</TableCell>
-                      <TableCell>{scoreText(row.summativeScore)}</TableCell>
-                      <TableCell>
-                        <p>{scoreText(row.attendanceScore)}</p>
-                        <p className="text-xs text-slate-500">
-                          H {present} · A {row.attendance.alpa} · S{" "}
-                          {row.attendance.sakit} · I {row.attendance.izin}
-                        </p>
-                      </TableCell>
-                      <TableCell className="font-semibold text-slate-900">
-                        {scoreText(row.finalScore)}
-                      </TableCell>
-                      <TableCell>
-                        {row.finalStatus ? (
-                          <Badge
-                            variant={
-                              row.finalStatus === "LOCKED"
-                                ? "danger"
-                                : row.finalStatus === "FINAL"
-                                  ? "success"
-                                  : "neutral"
-                            }
-                          >
-                            {FINAL_GRADE_STATUS_LABELS[row.finalStatus]}
-                          </Badge>
-                        ) : row.complete ? (
-                          <Badge variant="success">Siap final</Badge>
-                        ) : (
-                          <Badge variant="warning">Belum lengkap</Badge>
-                        )}
-                      </TableCell>
-                      <TableCell className="max-w-[280px] text-xs text-slate-500">
-                        {row.missing.length > 0 ? row.missing.join(", ") : "-"}
-                      </TableCell>
-                    </TableRow>
-                  );
-                })}
-              </TableBody>
-            </Table>
-          )}
+          <GradeRecapTable
+            rows={summary.rows}
+            kktp={summary.schemeInfo.kktp}
+          />
         </CardContent>
       </Card>
 
@@ -558,23 +508,13 @@ export default async function GradingScopePage({
 
             {summary.overallStatus === "LOCKED" ? (
               isAdmin(user.roles) ? (
-                <ActionForm
+                <UnlockGradesForm
                   action={unlockGrades}
-                  submitLabel="Buka Kunci Nilai"
-                  pendingText="Membuka..."
-                >
-                  <input type="hidden" name="semesterId" value={selectedSemester.id} />
-                  <input type="hidden" name="classId" value={classId} />
-                  <input type="hidden" name="subjectId" value={subjectId} />
-                  <Field label="Alasan unlock" htmlFor="reason" required>
-                    <Input
-                      id="reason"
-                      name="reason"
-                      placeholder="Contoh: perbaikan nilai setelah rapat"
-                      required
-                    />
-                  </Field>
-                </ActionForm>
+                  semesterId={selectedSemester.id}
+                  classId={classId}
+                  subjectId={subjectId}
+                  studentCount={summary.students.length}
+                />
               ) : (
                 <Alert variant="danger">
                   Nilai sudah terkunci. Hubungi Admin untuk membuka kunci.

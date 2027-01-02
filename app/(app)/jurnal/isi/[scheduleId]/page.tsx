@@ -1,7 +1,6 @@
 import type { Metadata } from "next";
-import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
-import { ArrowLeft, Info } from "lucide-react";
+import { Info } from "lucide-react";
 
 import { AttendanceForm } from "@/components/domain/attendance-form";
 import { Alert } from "@/components/ui/alert";
@@ -52,24 +51,19 @@ export default async function JournalFormPage({
     journal ? getJournalById(journal.id) : Promise.resolve(null),
   ]);
 
+  const className = classLabel({
+    gradeLevel: schedule.gradeLevel,
+    section: schedule.section,
+    departmentCode: schedule.departmentCode,
+  });
+  const dateLabel = formatDateId(date);
+  const periodText = `Jam ${schedule.periodStart}–${schedule.periodEnd}`;
+
   return (
-    <div className="space-y-6">
+    <div className="space-y-4">
       <PageHeader
         title={`Jurnal — ${schedule.subjectName}`}
-        description={`${classLabel({
-          gradeLevel: schedule.gradeLevel,
-          section: schedule.section,
-          departmentCode: schedule.departmentCode,
-        })} · ${formatDateId(date)} · Jam ${schedule.periodStart}–${schedule.periodEnd}`}
-        actions={
-          <Link
-            href="/dashboard"
-            className="inline-flex h-10 items-center gap-2 rounded-md px-3 text-sm font-medium text-slate-600 hover:bg-slate-100"
-          >
-            <ArrowLeft className="h-4 w-4" />
-            Dashboard
-          </Link>
-        }
+        description={`${className} · ${dateLabel} · ${periodText}`}
       />
 
       {journal ? (
@@ -97,10 +91,15 @@ export default async function JournalFormPage({
       </div>
 
       <Card>
-        <CardContent className="pt-5">
+        <CardContent className="p-4 pt-4 sm:p-6 sm:pt-6">
           <AttendanceForm
             scheduleId={schedule.id}
             date={date}
+            subjectName={schedule.subjectName}
+            className={className}
+            dateLabel={dateLabel}
+            periodText={periodText}
+            hasBottomNav
             material={journal?.material}
             activity={journal?.activity}
             notes={journal?.notes ?? undefined}

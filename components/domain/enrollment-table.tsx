@@ -7,6 +7,7 @@ import { Badge } from "@/components/ui/badge";
 import { ConfirmSubmit } from "@/components/ui/confirm-submit";
 import { Field, Select } from "@/components/ui/form";
 import { ModalForm } from "@/components/ui/modal-form";
+import { TableEmptyRow } from "@/components/ui/table-empty-row";
 import {
   Table,
   TableBody,
@@ -304,11 +305,11 @@ export function EnrollmentTable({
             </TableRow>
           ))}
           {rows.length === 0 ? (
-            <TableRow>
-              <TableCell colSpan={6} className="text-center text-slate-500">
-                Belum ada enrollment pada tahun ajaran ini.
-              </TableCell>
-            </TableRow>
+            <TableEmptyRow
+              colSpan={6}
+              title="Belum ada enrollment pada tahun ajaran ini."
+              resetHref="/admin/enrollment"
+            />
           ) : null}
         </TableBody>
       </Table>

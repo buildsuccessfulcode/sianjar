@@ -1,381 +1,37 @@
-# Product Requirements Document (PRD) — SiJAR
+# PRD — SiJAR
 
 | Field | Value |
 |---|---|
-| Versi | 1.5 |
-| Status | Aktif — menjadi acuan implementasi |
-| Tanggal | 2026-11-30 |
-| Nama produk | SiJAR — Sistem Informasi Akademik Sekolah |
-| Target pengguna | Satu sekolah (single-tenant), 1.500 siswa / 80 guru / 60 kelas |
-| Tech stack | Next.js 16 (App Router), React 19, Tailwind CSS 4, Auth.js v5, Drizzle ORM, Neon PostgreSQL |
+| Produk | SiJAR — Sistem Informasi Akademik Sekolah (single-tenant, 1.500 siswa / 80 guru / 60 kelas) |
+| Status | Aktif — acuan implementasi |
+| Versi | 1.6 (2027-01-02); disinkronkan dengan kode 2027-01-02 (redesain UI/UX role-adaptive) |
 
----
+## 1. Produk, Tujuan, Ruang Lingkup
 
-## 1. Ringkasan Eksekutif
+Nilai utama: **single input, multi output** — satu jurnal per pertemuan menghasilkan riwayat mengajar, absensi, monitoring Waka/Admin, rekap, dan dasar nilai rapor. Modul: jurnal, jadwal, absensi, penilaian, kurikulum & generator jadwal, kalender akademik, kenaikan kelas, audit log.
 
-SiJAR adalah sistem informasi akademik sekolah yang menyatukan jurnal mengajar, jadwal, absensi siswa, penilaian, kurikulum dan generator jadwal, kalender akademik, serta kenaikan kelas. Nilai utamanya adalah **single input, multi output**: guru mengisi satu jurnal per pertemuan, dan sistem otomatis menyimpan riwayat mengajar, mencatat siswa tidak hadir, serta menyajikan data monitoring untuk Waka Kurikulum dan Admin. Modul penilaian melengkapi data tersebut menjadi nilai akhir yang siap dijadikan dasar rapor.
+Masalah yang diselesaikan: duplikasi jurnal/absensi; Waka tidak punya visibilitas coverage real-time; absensi harian tidak granular per mapel; riwayat kelas siswa hilang saat ditimpa; naik kelas manual tanpa pratinjau/audit/rollback.
 
-Versi 1.3 menambahkan modul penilaian siswa: asesmen formatif dan sumatif, skema bobot per semester + mapel, perhitungan nilai akhir dari absensi/formatif/sumatif, finalisasi snapshot, serta lock/unlock dengan audit. Versi 1.4 memperluas branding produk menjadi **SiJAR — Sistem Informasi Akademik Sekolah** agar mencakup seluruh modul yang telah tersedia.
+**Tujuan:** G1 jurnal+absensi <2 menit/pertemuan; G2 Waka melihat coverage harian; G3 riwayat absensi per siswa/mapel lintas tahun; G4 naik kelas atomik & auditable sekali setahun.
 
-Aplikasi dirancang untuk berjalan di stack gratis pada tahap pilot: Vercel Hobby + Neon Free. Jalur upgrade ke paket berbayar didokumentasikan, tetapi bukan bagian dari v1.
+**Metrik pasca-pilot (3 bulan):** slot berjurnal ≥90%/minggu; waktu isi jurnal ≤2 menit; error transaksi jurnal+absensi <0,5%; keluhan duplikasi 0.
 
----
+**Non-goals v1:** mobile native (cukup responsive/PWA-ready); notifikasi WA/SMS orang tua; modul keuangan/PPDB/inventaris/e-learning; P5, PKL, UKK, ranking, akses nilai siswa/orang tua, integrasi nilai ke promosi (fase lanjutan); multi-sekolah; Dapodik; import CSV guru (P1; import Excel siswa tersedia); override status promosi per siswa via UI (P1; backend mendukung status per enrollment); edit jurnal dibatasi 7 hari (P1; v1 tanpa batas untuk guru pemilik/Admin).
 
-## 2. Masalah yang Diselesaikan
-
-1. **Duplikasi pencatatan** — jurnal dan absensi ditulis di tempat terpisah sehingga sering tidak sinkron.
-2. **Tidak ada visibilitas real-time** — Waka Kurikulum tidak tahu slot mana yang benar-benar diisi jurnalnya.
-3. **Absensi tidak granular per mapel** — absensi harian tidak cukup untuk menelusuri alpa pada mapel tertentu.
-4. **Riwayat naik kelas hilang** — kelas siswa disimpan sebagai satu kolom yang ditimpa tiap tahun.
-5. **Proses naik kelas manual dan rawan** — tidak ada pratinjau, audit, atau rollback.
-
----
-
-## 3. Tujuan dan Metrik
-
-### Tujuan produk
-
-- **G1** Guru dapat mengisi jurnal + absensi dalam < 2 menit per pertemuan.
-- **G2** Waka Kurikulum melihat coverage jurnal harian tanpa bertanya manual.
-- **G3** Riwayat absensi per siswa/mapel dapat ditelusuri lintas tahun ajaran.
-- **G4** Naik kelas dilakukan sekali setahun secara atomik dan auditable.
-
-### Metrik pasca-pilot (3 bulan)
-
-| Metrik | Target |
-|---|---|
-| Slot jadwal yang diisi jurnal per minggu | ≥ 90% |
-| Rata-rata waktu isi jurnal per pertemuan | ≤ 2 menit |
-| Error rate transaksi jurnal + absensi | < 0,5% |
-| Keluhan duplikasi data per bulan | 0 |
-
----
-
-## 4. Non-Tujuan v1
-
-- Aplikasi mobile native (Android/iOS). Cukup responsive/PWA-ready.
-- Notifikasi WhatsApp/SMS otomatis ke orang tua.
-- Modul keuangan, PPDB, inventaris, e-learning.
-- P5, PKL, UKK, ranking, akses nilai untuk siswa/orang tua, dan integrasi nilai ke promosi (fase lanjutan).
-- Multi-sekolah (multi-tenant).
-- Integrasi Dapodik.
-- Import CSV guru (P1; import Excel siswa sudah tersedia).
-- Override status promosi per siswa melalui UI (P1; backend mendukung status per enrollment).
-- Edit jurnal dengan batas waktu 7 hari (P1; v1 mengizinkan guru pemilik/Admin tanpa batas).
-
----
-
-## 5. Persona dan Peran
+**Peran:**
 
 | Peran | Deskripsi | Akses utama |
 |---|---|---|
-| **ADMIN** | Operator sekolah/TU | Semua modul, master data, eksekusi dan pembatalan promosi, audit |
-| **WAKA_KURIKULUM** | Penanggung jawab jadwal dan monitoring KBM; bisa juga mengajar | Kelola jadwal, monitoring jurnal, rekap, persiapan promosi |
-| **GURU** | Pengguna utama | Jadwal dan jurnal miliknya, absensi kelas yang diajar, rekap kelas yang diajar |
+| ADMIN | Operator sekolah/TU | Semua modul, master data, commit/cancel promosi, audit (termasuk hapus audit) |
+| WAKA_KURIKULUM | Penanggung jawab jadwal/monitoring KBM; bisa juga mengajar | Kelola jadwal/kurikulum/kalender, monitoring, rekap, persiapan promosi |
+| GURU | Pengguna utama | Jadwal/jurnal miliknya, absensi kelas diajar, nilai & rekap kelas diajar |
 
-**Multi-role:** satu user dapat memiliki beberapa role melalui `user_roles`. Waka yang mengajar harus memiliki `WAKA_KURIKULUM` + `GURU`. Permission dihitung sebagai gabungan semua role.
+- Multi-role via `user_roles`; permission = gabungan semua role. Waka yang mengajar wajib punya `WAKA_KURIKULUM` + `GURU`.
+- Role guru ditentukan role `GURU`, bukan semata-mata adanya `teacher_profiles`; seed & CRUD guru selalu membuat keduanya.
 
-**Catatan implementasi:** role guru ditentukan oleh role `GURU`, bukan semata-mata adanya `teacher_profiles`. Seed dan CRUD guru selalu membuat keduanya.
+## 2. Permission & Ownership (KANONIK)
 
----
-
-## 6. User Stories dan Acceptance Criteria
-
-### US-01 Login dan Session
-
-**Sebagai** pengguna, **saya ingin** login dengan email dan password **agar** dapat mengakses aplikasi sesuai peran.
-
-- Login gagal menampilkan pesan generik: “Email atau password salah.”
-- Session JWT bertahan 7 hari dan disimpan pada cookie httpOnly.
-- Setelah login, pengguna diarahkan ke `/dashboard`.
-- Pengguna dapat mengubah password sendiri melalui menu akun dengan memverifikasi password saat ini; password baru minimal 8 karakter dan harus berbeda dari password lama.
-- Logout menghapus cookie session.
-- User nonaktif (`is_active = false`) atau soft-deleted tidak bisa login.
-
-### US-02 Guru Melihat Jadwal Hari Ini
-
-**Sebagai** guru, **saya ingin** melihat jadwal mengajar hari ini **agar** tahu kelas mana yang harus diisi jurnalnya.
-
-- Menampilkan jam, mapel, kelas, dan status `Belum diisi` / `Sudah diisi`.
-- Hanya jadwal milik guru yang login.
-- Hanya jadwal pada semester aktif.
-- Hari mengikuti zona waktu Asia/Jakarta.
-- Jika tidak ada jadwal, tampil empty state.
-
-### US-02b Guru Melihat Jadwal Mingguan dalam Kalender
-
-**Sebagai** guru, **saya ingin** melihat jadwal mengajar mingguan dalam tampilan kalender **agar** jam mengajar, istirahat, dan waktu sholat mudah dibaca dari ponsel.
-
-- `/jadwal` dapat diakses semua role; guru hanya melihat jadwal miliknya.
-- Tampilan kalender menampilkan satu baris per hari; setiap hari memakai susunan jam, istirahat, dan waktu sholatnya sendiri.
-- Desktop/tablet menampilkan semua hari aktif sebagai baris; mobile menampilkan tab hari.
-- Slot istirahat dan sholat diberi warna berbeda dan tidak dihitung sebagai jam mengajar.
-- Jika susunan jam belum diatur pada suatu hari, tampil pesan pada hari tersebut dan ajakan mengatur jam.
-- Kalender mengikuti filter semester; Admin/Waka dapat memfilter guru, kelas, dan hari aktif.
-
-### US-03 Guru Mengisi Jurnal dan Absensi
-
-**Sebagai** guru, **saya ingin** mengisi jurnal dan menandai siswa tidak hadir dalam satu form **agar** tidak perlu input dua kali.
-
-- Field: materi (wajib), aktivitas (wajib), catatan (opsional).
-- Semua siswa default `HADIR`; guru hanya mengubah yang tidak hadir.
-- Status tidak hadir: `SAKIT`, `IZIN`, `ALPA`, `DISPENSASI`.
-- Jurnal + absensi disimpan dalam **satu transaksi**.
-- Hanya baris tidak hadir yang disimpan ke `attendance_records`.
-- Jurnal ganda untuk `(schedule_id, date)` ditolak, kecuali sedang mengedit jurnal yang sama.
-- Guru tidak bisa mengisi jurnal jadwal guru lain.
-- Setelah simpan, pengguna diarahkan ke detail jurnal.
-- Edit jurnal hanya oleh guru pemilik jurnal atau Admin.
-
-### US-04 Waka Mengelola Jadwal
-
-**Sebagai** Waka Kurikulum, **saya ingin** membuat jadwal per semester **agar** guru punya acuan mengajar.
-
-- Jadwal terikat ke semester, kelas, mapel, guru, hari, dan rentang jam pelajaran.
-- Admin/Waka mengatur hari aktif per semester (default Senin–Jumat; Sabtu/Minggu dapat diaktifkan).
-- Admin/Waka mengatur susunan jam per hari: jam pelajaran, istirahat, dan waktu sholat/ibadah; tiap entri memiliki jam mulai dan selesai.
-- Jam pelajaran memiliki nomor urut yang dipakai `period_start`/`period_end` pada jadwal dan harus tersedia pada hari tersebut.
-- Sistem menolak bentrok guru pada semester, hari, dan jam yang overlap.
-- Sistem menolak bentrok kelas pada semester, hari, dan jam yang overlap.
-- Jadwal manual hanya boleh dibuat pada hari aktif.
-- Hari yang sudah memiliki jadwal tidak dapat dinonaktifkan.
-- Jadwal ditampilkan dalam kalender baris per hari yang menyertakan istirahat dan waktu sholat tiap hari.
-- Jadwal yang sudah memiliki jurnal tidak boleh dihapus.
-- Admin/Waka dapat mengosongkan seluruh jadwal aktif suatu semester sekaligus melalui tombol **Kosongkan Jadwal** (transaksi + audit `schedule.delete_all`) untuk generate ulang; operasi ditolak seluruhnya jika ada jadwal ber-jurnal.
-- Perubahan guru pada slot ber-jurnal diperbolehkan, karena `journals.teacher_id` adalah snapshot.
-- Admin/Waka mengedit jadwal melalui workspace interaktif per kelas/guru: pindah blok, tukar blok berdurasi sama, ubah JP/ruang/mapel/guru/kelas, pecah/gabung blok, hapus, dan tambah dari slot kosong. Perubahan ditahan sebagai staged changes dengan Undo/Redo, lalu disimpan batch dalam satu transaksi dengan validasi bentrok/mapping/hari/jam.
-- Workspace menampilkan analitik live: coverage per kelas, slot kosong, guru overload, JP target vs aktual, dan pola sesi target Global/Override vs pola aktual; temuan dapat diklik untuk fokus ke kelas/guru.
-- Setelah commit hasil generate, pengguna diarahkan ke halaman `/jadwal` editor untuk penyempurnaan manual.
-
-### US-04b Waka Menyusun Kurikulum dan Generate Jadwal
-
-**Sebagai** Waka Kurikulum, **saya ingin** menentukan JP mapel per kelas, membagi JP ke guru, lalu membuat jadwal otomatis **agar** penyusunan jadwal lebih cepat dan konsisten.
-
-- Halaman `/kurikulum`: pilih tahun ajaran dan kelas; atur `weekly_periods` per mapel serta pembagian JP per guru pengampu (`teaching_assignments`). Pembagian sesi memakai katalog **Pola Sesi Global** (`session_patterns`) per JP guru pada satu assignment kelas-mapel: satu JP dapat memiliki beberapa opsi pola, mis. 6 JP → `3+3`, `4+2`, `2+2+2`. Saat generate, sistem memilih salah satu pola yang feasible; total pola selalu sama dengan JP guru. `teaching_assignments.session_sizes` dipertahankan sebagai override manual opsional; kosong berarti mengikuti pola global.
-- Total JP guru harus sama dengan JP mapel; guru harus terpetakan ke mapel. Override sesi bila diisi harus berisi bilangan bulat 1–40 dan totalnya sama dengan JP guru. Jika JP belum memiliki pola global dan tidak ada override, generator memakai fallback fleksibel. Jika JP sudah memiliki pola tetapi tidak ada pola yang feasible, readiness menampilkan error dan generate ditolak.
-- Total JP efektif (hasil pembagian JP ke guru) tiap kelas harus sama dengan kapasitas minggu yang diturunkan dari slot `LESSON` di `/jadwal/jam`. Generate ditolak bila total JP kelas kurang atau melebihi kapasitas, atau beban guru melebihi kapasitas; readiness menampilkan error dan tombol pratinjau nonaktif.
-- Halaman `/jadwal/generate`: readiness (hari aktif, jam, kurikulum, mapping, kapasitas), opsi batas JP berurutan (fallback untuk guru tanpa daftar sesi), batas waktu solver CP-SAT, pratinjau `DRAFT`, commit/cancel, dan riwayat run.
-- Draft tidak mengubah jadwal sampai commit; commit memvalidasi ulang konflik, mapping, dan **coverage penuh** (menolak bila ada jam kosong).
-- Riwayat run berstatus `DRAFT`/`CANCELLED` dapat dihapus permanen; run `COMMITTED` dilindungi.
-- Generate ditolak bila tidak seluruh slot dapat diisi; draft dengan slot kosong tidak disimpan dan tidak dapat di-commit. Pesan error terakhir disimpan per semester dan tetap ditampilkan di halaman generate sampai generate berikutnya berhasil.
-
-### US-05 Monitoring Jurnal
-
-**Sebagai** Waka/Admin, **saya ingin** melihat coverage jurnal hari ini **agar** bisa menindaklanjuti guru yang belum mengisi.
-
-- Ringkasan: total slot hari ini, sudah diisi, belum diisi, persentase coverage.
-- Daftar slot yang belum diisi beserta guru, mapel, kelas, dan jam.
-- Filter kelas, mapel, dan guru.
-- Bisa memilih tanggal monitoring.
-- Jika tanggal monitoring adalah hari libur yang mengecualikan jurnal, tampilkan state libur, coverage `N/A`, dan sembunyikan daftar "belum diisi".
-- Admin/Waka dapat menandai tanggal monitoring sebagai libur dengan aksi cepat; peringatan jumlah jurnal existing ditampilkan dan jurnal tidak dihapus.
-
-### US-05b Menandai Hari Libur Akademik
-
-**Sebagai** Admin/Waka, **saya ingin** mengelola hari libur, ujian, dan kegiatan akademik berbasis rentang tanggal **agar** monitoring tidak menghitung slot kosong pada hari tersebut.
-
-- Halaman `/kalender-akademik`: daftar event per semester dengan filter bulan dan CRUD.
-- Rentang tanggal wajib di dalam semester dan tidak overlap dengan event lain.
-- Libur sehari memakai `start_date = end_date`.
-- `affects_journal = true` mengecualikan monitoring; jurnal existing tetap tersimpan dan masuk rekap absensi.
-- Input retroaktif diizinkan.
-
-### US-06 Rekap Absensi
-
-**Sebagai** Waka/Admin/Guru, **saya ingin** melihat rekap ketidakhadiran **agar** bisa dianalisis.
-
-- Filter: rentang tanggal, kelas, mapel.
-- Kolom: siswa, NISN, kelas, sakit, izin, alpa, dispensasi, total tidak hadir.
-- Guru hanya melihat kelas/mapel yang diajar.
-- Export Excel (`.xlsx`) mengikuti filter yang sama, berisi ringkasan, rekap per kelas, rekap per mapel, rekap kelas–mapel, detail siswa, rekap siswa–mapel, dan persentase kehadiran/ketidakhadiran.
-
-### US-07 Naik Kelas
-
-**Sebagai** Admin, **saya ingin** memproses naik kelas massal **agar** siswa otomatis terdaftar di kelas tahun ajaran baru.
-
-- Pilih tahun ajaran asal dan tujuan.
-- Mapping kelas diturunkan dari `class_promotion_rules`; jika belum ada, sistem membuat mapping default berdasarkan `grade_level`:
-  - kelas dengan grade < 12 → `PROMOTE` ke kelas tujuan dengan grade + 1 dan section yang sama bila tersedia;
-  - kelas grade 12 → `GRADUATE`.
-- Pratinjau menampilkan jumlah siswa per kelas dan ringkasan aksi.
-- Commit atomik: membuat `promotion_batches` berstatus `COMMITTED`, membuat enrollment baru, dan menandai enrollment asal `COMPLETED`/`GRADUATED`.
-- Batch dapat dibatalkan selama tahun ajaran tujuan belum aktif.
-- Tidak boleh commit jika tahun tujuan sudah aktif.
-- Enrollment asal tidak dihapus.
-- Semua commit/cancel dicatat di `audit_logs`.
-- Hanya Admin dapat commit/cancel promosi.
-
-### US-08 Master Data
-
-**Sebagai** Admin, **saya ingin** CRUD tahun ajaran, semester, jurusan, kelas, mapel, guru, siswa, dan enrollment **agar** data dasar siap sebelum operasional.
-
-- **Nonaktifkan** mengubah `is_active = false` tanpa menghapus data; baris nonaktif tetap tampil pada filter Nonaktif dan dapat diaktifkan kembali.
-- **Hapus** adalah hard delete dan hanya dijalankan bila data belum dipakai. Jika masih punya relasi, server menolak dengan pesan yang menyarankan Nonaktifkan.
-- Hapus permanen tersedia untuk tahun ajaran, semester, jurusan, kelas, mapel, guru, siswa, kategori nilai, dan skema nilai dengan guard relasi masing-masing.
-- Jurnal, absensi, dan nilai final tidak boleh dihapus permanen; koreksi dilakukan lewat edit/void terkontrol.
-- Soft delete (`deleted_at`) tetap dipakai untuk jadwal dan arsip transaksi; data yang di-soft-delete tidak ditampilkan pada daftar operasional.
-- Menonaktifkan guru/siswa mengubah `is_active` tanpa soft delete agar tetap dapat ditemukan lewat filter Nonaktif.
-- Setiap aktivasi, nonaktivasi, dan hapus permanen dicatat di `audit_logs`.
-- Master siswa mendukung aksi massal untuk mengaktifkan atau menonaktifkan beberapa siswa pada halaman aktif.
-- Admin dapat mereset password akun guru ke `test1234` dari daftar guru; aksi dikonfirmasi dan dicatat di audit log.
-- Master data yang sudah direferensikan tidak di-hard-delete.
-- Semua daftar master mendukung pencarian server-side, filter, sorting, pagination, dan pilihan jumlah baris per halaman.
-- Validasi unik: nama tahun ajaran, kode jurusan, kode mapel, NISN, NIP, email user, dan kombinasi kelas.
-- Hanya satu tahun ajaran aktif dan hanya satu semester aktif pada satu waktu.
-- Guru = `users` + role `GURU` + `teacher_profiles`.
-
-### US-09 Audit Log
-
-**Sebagai** Admin/Waka, **saya ingin** melihat log aksi kritis **agar** perubahan penting dapat ditelusuri.
-
-- Mencatat minimal: create/update/delete jadwal, commit/cancel promosi, perubahan status tahun ajaran.
-- Menampilkan waktu, aktor, action, entity, dan payload ringkas.
-- Waka hanya read-only.
-
-### US-10 Penilaian Siswa
-
-**Sebagai** Guru, **saya ingin** mencatat asesmen formatif dan sumatif serta mengisi nilai siswa **agar** nilai rapor dapat dihitung otomatis dari komponen absensi, formatif, dan sumatif.
-
-- Asesmen memilih mode `FORMATIF` atau `SUMATIF`, lalu kategori yang sesuai mode tersebut (Tugas, Kuis, Ulangan Harian, ASTS, ASAT, dll), judul, tanggal, nilai maksimum, dan bobot internal opsional.
-- Kategori asesmen wajib memiliki mode `FORMATIF` atau `SUMATIF`; nama sama boleh dipakai sekali per mode. Dropdown kategori difilter sesuai mode asesmen dan server menolak kombinasi yang tidak cocok.
-- Nilai siswa disimpan per asesmen; asesmen terikat ke semester + kelas + mapel, sehingga tahun ajaran diturunkan dari semester.
-- Guru hanya dapat mengelola kelas-mapel yang ada di jadwalnya. Admin dapat mengelola semua; Waka dapat membaca semua dan memfinalisasi.
-- Skema bobot diatur per semester + mapel: absensi, formatif, sumatif; total 100%. Kebijakan absensi `ALPA_ONLY` (default) atau `ALL_ABSENCES`.
-- Formatif dan sumatif sama-sama masuk nilai akhir. Nilai asesmen dinormalisasi ke 0–100 berdasarkan `max_score`.
-- Finalisasi diblokir jika ada komponen berbobot atau siswa yang belum lengkap.
-- Finalisasi menyimpan snapshot `final_grades`; lock mencegah perubahan; unlock hanya Admin dengan alasan dan audit.
-- Setelah nilai difinalisasi, guru pengampu dan wali kelas dapat mengunduh daftar nilai akhir per kelas-mapel dalam format `.xlsx`. Unduhan hanya tersedia untuk status `FINAL`/`LOCKED` dan memakai snapshot `final_grades`.
-
-**Sebagai** Waka Kurikulum, **saya ingin** mengatur skema penilaian dan memfinalisasi nilai **agar** kebijakan penilaian sekolah konsisten dan rapor tidak berubah diam-diam.
-
-- Kategori asesmen dan skema bobot dapat dikelola.
-- Waka dapat melihat semua kelas-mapel dan memfinalisasi/mengunci.
-- Perubahan skema setelah finalisasi tidak mengubah snapshot final tanpa unlock.
-- Guru, wali kelas, Waka, dan Admin dapat mengunduh nilai akhir yang sudah final sebagai dasar penulisan rapor.
-
----
-
-## 7. Functional Requirements
-
-Prioritas: **P0** wajib v1, **P1** nice-to-have, **P2** roadmap.
-
-### FR-01 Auth dan RBAC — P0
-
-- Email/password dengan bcrypt (cost 10).
-- Auth.js v5 Credentials provider, JWT session 7 hari, cookie httpOnly.
-- Multi-role via `user_roles`.
-- Pengguna dapat mengganti password default akun sendiri (verifikasi password lama, password baru minimal 8 karakter, tercatat di audit log).
-- `assertPermission(permission)` di data access layer dan setiap server action.
-- Session diperbarui dari DB pada saat login; user nonaktif ditolak.
-
-### FR-02 Master Data — P0
-
-- CRUD tahun ajaran + aktivasi (hanya satu aktif).
-- CRUD semester + aktivasi.
-- CRUD jurusan, kelas, mapel, guru, siswa.
-- Enrollment manual satuan dan massal (checklist siswa per kelas), termasuk ubah kelas/status, pindah kelas massal, dan ubah status massal pada tahun ajaran yang sama. Enrollment massal melewati siswa yang sudah terdaftar dan melaporkan jumlahnya.
-- Mapping guru–mapel dapat ditambahkan massal (satu guru, banyak mapel) dengan melewati mapping yang sudah ada.
-- Enrollment melalui promosi untuk kenaikan tahun ajaran.
-- Semua tabel master memiliki `created_at`, `updated_at`, `deleted_at` bila relevan.
-- Aksi Nonaktifkan bersifat reversibel; aksi Hapus permanen memakai guard relasi dan audit.
-
-### FR-03 Jadwal — P0
-
-- CRUD jadwal per semester.
-- Validasi bentrok guru dan kelas dengan overlap periode.
-- Hari aktif per semester (`semester_days`): 7 baris, default Senin–Jumat; menonaktifkan hari berjadwal ditolak.
-- CRUD susunan jam per hari dengan jenis `LESSON`, `BREAK`, atau `PRAYER`; mendukung istirahat dan waktu sholat.
-- Seed contoh susunan jam memuat jam pelajaran, istirahat, dan sholat dzuhur; dapat disalin dari hari lain.
-- Tampilan kalender baris per hari (tab hari di mobile) untuk guru; Admin/Waka memakai editor jadwal interaktif (grid mingguan, inspector, pindah/tukar/ubah JP/pecah/gabung/hapus/tambah, staged changes + simpan batch, Undo/Redo, panel Perlu Perhatian).
-- Filter guru/kelas/mapel/hari + pencarian untuk Admin/Waka; guru hanya melihat jadwal sendiri.
-- Tampilan daftar tetap tersedia di bawah editor sebagai daftar audit dengan sorting, grouping per hari, dan pagination server-side.
-- Nomor jam pada jadwal harus ada pada susunan jam `LESSON` di hari yang sama; hari harus aktif dan memiliki jam pelajaran.
-- Copy jadwal dan susunan jam dari semester sebelumnya — P1 (diimplementasikan).
-  - Sumber dipilih dari semester yang lebih awal; default semester terdekat.
-  - Susunan jam disalin hanya jika semester tujuan belum memiliki susunan jam.
-  - Kelas tujuan dipetakan mengikuti aturan promosi atau kenaikan tingkat (X → XI); kelas tanpa padanan dilewati.
-  - Jadwal dengan guru-mapel tidak terpetakan, nomor jam tidak tersedia, atau bentrok dengan jadwal tujuan dilewati dan dilaporkan.
-  - Penyalinan memakai satu transaksi dan dicatat di audit log.
-- Susunan jam berbeda per hari didukung (mis. Jumat lebih pendek). Pola per pekan (mis. pekan ujian) — P2.
-
-### FR-04 Jurnal dan Absensi — P0
-
-- Form jurnal per slot jadwal dan tanggal.
-- Absensi exception-based.
-- Transaksi atomik.
-- Unique `(schedule_id, date)`.
-- Riwayat jurnal per guru dan monitoring semua jurnal.
-- Riwayat mendukung pencarian materi/aktivitas/guru/mapel/kelas, filter semester/tanggal/guru/kelas/mapel, sorting, grouping per tanggal, dan pagination server-side.
-- Detail jurnal menampilkan daftar hadir dan tidak hadir.
-- Window edit 7 hari — P1.
-
-### FR-05 Naik Kelas — P0
-
-- Mapping `class_promotion_rules`.
-- Pratinjau (dry-run) sebelum commit.
-- Commit atomik + audit batch.
-- Cancel batch jika tahun tujuan belum aktif.
-- Export hasil promosi — P1.
-
-### FR-06 Rekap dan Laporan — P0
-
-- Rekap absensi per siswa/kelas/mapel/periode.
-- Ringkasan rekap per kelas, pencarian siswa, sorting, dan pagination server-side.
-- Rekap jurnal per guru/periode.
-- Export Excel (`.xlsx`) rekap absensi mengikuti seluruh filter aktif, dengan sheet ringkasan, per kelas, per mapel, kelas–mapel, detail siswa, siswa–mapel (termasuk pencarian), dan metodologi.
-- Metrik analitik: sesi/jurnal, siswa-sesi potensial, tingkat kehadiran, tingkat ketidakhadiran, persentase per status, dan tingkat risiko siswa/kelas.
-- Dashboard monitoring coverage harian.
-
-### FR-07 Audit Log — P1 (diimplementasikan untuk aksi kritis)
-
-- Jadwal, promosi, dan aktivasi tahun ajaran.
-- Filter aktor/aksi/entitas/tanggal, pencarian, sorting, dan pagination server-side.
-
-### FR-08 Import Excel Siswa — P1 (diimplementasikan)
-
-- Admin dapat mengunduh template `.xlsx` dan mengunggahnya kembali dari halaman `/admin/siswa`.
-- Kolom template: NISN, Nama Lengkap, Jenis Kelamin (L/P), Tanggal Lahir (opsional, `YYYY-MM-DD`), dan Kelas (opsional).
-- Template mengikuti tahun ajaran yang dipilih pada filter; sheet **Kelas** memuat daftar kelas yang valid.
-- Jika kolom Kelas diisi, import sekaligus membuat enrollment pada tahun ajaran tersebut dalam transaksi yang sama. Nama kelas harus cocok dengan kelas yang tersedia.
-- Siswa dengan NISN yang sudah terdaftar tidak dibuat ulang, tetapi tetap dapat di-enroll bila kolom Kelas diisi dan belum punya enrollment pada tahun ajaran itu.
-- Validasi seluruh baris sebelum insert; file dengan baris bermasalah ditolak dengan laporan nomor baris.
-- NISN duplikat di dalam file dianggap error.
-- Maksimal 5000 baris dan 5 MB per file. Import siswa dan enrollment dicatat di audit log.
-
-### FR-09 Notifikasi In-App — P2
-
-- Banner jadwal belum diisi sudah ditampilkan sebagai bagian dashboard guru.
-
-### FR-10 Kurikulum Kelas dan Generator Jadwal — P0 (diimplementasikan)
-
-- `class_subjects` menyimpan JP mingguan (`weekly_periods`) per kelas per mapel; `teaching_assignments` membagi JP ke guru dan menyimpan override ukuran sesi (`session_sizes`, opsional); `session_patterns` menyimpan opsi pola sesi global per JP guru.
-- Invariant: total JP guru = JP mapel; guru harus terpetakan di `teacher_subjects`; `session_sizes` (override) bila diisi harus berisi bilangan bulat 1–40 dan totalnya sama dengan `teaching_assignments.weekly_periods`; setiap baris `session_patterns` memiliki `SUM(sizes) = weekly_periods`.
-- Admin/Waka dapat mengunduh template `.xlsx` dan mengimpor JP mapel semua kelas sekaligus dari `/kurikulum` untuk tahun ajaran terpilih. Baris duplikat kelas+mapel dijumlahkan, mapel dicocokkan berdasarkan kode yang sudah ada (tidak membuat mapel baru), dan seluruh file ditolak bila ada baris tidak valid. Import bersifat idempotent: entri baru dibuat, JP entri lama diperbarui selama tidak lebih kecil dari total JP guru. Pembagian sesi per guru diatur setelah import.
-- Readiness generator: hari aktif punya jam, kurikulum tersedia, mapping lengkap, dan total JP efektif tiap kelas **sama dengan** kapasitas minggu (jumlah slot `LESSON` di `/jadwal/jam`). Kekurangan maupun kelebihan kapasitas kelas, beban guru melebihi kapasitas, JP mapel yang belum sepenuhnya dibagi ke guru, override sesi yang tidak sama dengan JP guru, dan JP yang memiliki pola global tetapi tidak ada opsi yang muat dalam jam berurutan bersifat error sehingga generate ditolak. JP tanpa pola global dan tanpa override dijadwalkan fleksibel dan menampilkan warning informasi.
-- Generator memecah kebutuhan JP menjadi blok pertemuan berdasarkan opsi pola global (`session_patterns`) atau override `session_sizes`; bila tidak ada keduanya, fallback fleksibel dengan batas JP berurutan. Untuk assignment berpola, tiap ukuran sesi diperlakukan **strict** sebagai blok kontigu dalam satu hari, sesi dari assignment yang sama **wajib berada di hari berbeda** (satu hari maksimal satu sesi), dan generator memilih salah satu opsi pola yang feasible. Pola/opsi hanya feasible bila jumlah sesinya tidak melebihi hari aktif dan setiap sesi muat dalam jam berurutan pada hari berbeda; jika semua opsi tidak feasible, readiness menampilkan error. Urutan `sort_order` pola menjadi preferensi lunak. Jika hasil greedy masih menyisakan slot kosong, generator menjalankan CP-SAT (Google OR-Tools via `or-tools-wasm`) dengan tiap slot kelas terisi sebagai hard constraint, model sesi eksak beserta pemilihan opsi pola, hard constraint beda hari per assignment, serta objective urutan pola. Generate hanya berhasil bila seluruh slot `LESSON` per hari terisi; jika solver `INFEASIBLE`/`UNKNOWN`, generate ditolak dengan status solver dan alasan yang dibedakan (termasuk hasil diagnosa relaksasi sesi). Pola yang dipilih ditampilkan pada pratinjau draft dan dicatat pada audit `schedule.run.create`.
-- Kapasitas mengikuti susunan jam di `/jadwal/jam`: jika suatu hari memiliki 8 slot `LESSON`, hari itu diisi penuh 8 JP, bukan angka tetap.
-- Pratinjau disimpan sebagai `schedule_runs` `DRAFT`; commit memvalidasi ulang, memastikan coverage penuh, dan mencatat audit; cancel hanya mengubah status; run `DRAFT`/`CANCELLED` dapat dihapus dengan audit, run `COMMITTED` dilindungi.
-- Opsi `timeLimitSeconds` membatasi waktu CP-SAT (default 20 detik) agar hemat kuota serverless; opsi ini hanya dipakai saat fallback diperlukan.
-
-### FR-11 Kalender Akademik dan Hari Libur — P0 (diimplementasikan)
-
-- `semester_calendar_events` berbasis rentang tanggal dan jenis (`HOLIDAY`, `EXAM`, `EVENT`, `OTHER`).
-- Validasi: rentang di dalam semester, tidak overlap; retroaktif diizinkan.
-- Dashboard dan monitoring jurnal menampilkan state libur bila `affects_journal = true`; coverage tidak dihitung.
-- Jurnal existing pada hari libur tetap tersimpan dan dihitung pada rekap absensi.
-
-### FR-12 Penilaian Siswa — P0 (diimplementasikan)
-
-- `assessment_categories` untuk kategori asesmen yang dapat dikelola (Tugas, Kuis, Ulangan Harian, ASTS, ASAT, dll). Setiap kategori wajib bermode `FORMATIF`/`SUMATIF`; unique `(nama, mode)`. Mode kategori tidak boleh diubah jika sudah dipakai asesmen.
-- `grading_schemes` per semester + mapel: bobot absensi, formatif, sumatif (total 100%), kebijakan absensi, KKTP, pembulatan.
-- `assessments` dengan mode `FORMATIF`/`SUMATIF`, kategori yang sesuai mode, judul, tanggal, nilai maksimum, bobot internal opsional.
-- `grade_entries` per siswa per asesmen; validasi 0..`max_score`.
-- Nilai formatif/sumatif = rata-rata berbobot asesmen; nilai asesmen dinormalisasi ke 0–100.
-- Nilai absensi dari jurnal + absensi: `ALPA_ONLY` (default) hanya mengurangi alpa; `ALL_ABSENCES` mengurangi semua status tidak hadir.
-- Finalisasi diblokir jika komponen berbobot belum lengkap; snapshot `final_grades` + `weights_snapshot`.
-- Finalisasi/lock/unlock memakai transaksi dan audit; unlock hanya Admin.
-
-### 7.1 Permission Matrix
+Matrix statis di `lib/permissions.ts`.
 
 | Permission | ADMIN | WAKA_KURIKULUM | GURU |
 |---|---|---|---|
@@ -393,6 +49,7 @@ Prioritas: **P0** wajib v1, **P1** nice-to-have, **P2** roadmap.
 | `execute:promotion` | ✅ | ❌ | ❌ |
 | `cancel:promotion_batch` | ✅ | ❌ | ❌ |
 | `read:audit_log` | ✅ | ✅ (read-only) | ❌ |
+| `delete:audit_log` | ✅ | ❌ | ❌ |
 | `read:nilai_own` | ✅ | ✅ | ✅ |
 | `manage:nilai_own` | ✅ | ✅ (jika mengajar) | ✅ (kelas/mapel sendiri) |
 | `read:nilai_all` | ✅ | ✅ | ❌ |
@@ -401,101 +58,197 @@ Prioritas: **P0** wajib v1, **P1** nice-to-have, **P2** roadmap.
 | `finalize:nilai` | ✅ | ✅ | ❌ |
 | `read:rapor` | ✅ | ✅ | ✅ (kelas/mapel sendiri) |
 
-**Aturan tambahan:** selain permission, server action wajib memeriksa kepemilikan resource (misalnya `journal.teacher_id === user.id`) untuk aksi “own”. Unduhan nilai akhir memakai `read:nilai_own` + pemeriksaan akses scope (guru pengampu, wali kelas, Admin, Waka) dan hanya mengizinkan snapshot `FINAL`/`LOCKED`.
+**Aturan ownership/validasi server (wajib di data-access/action, bukan hanya sembunyikan tombol):**
 
----
+- Guru hanya boleh membuat jurnal untuk `schedule.teacher_id === user.id`; hanya guru pemilik jurnal atau Admin yang boleh mengedit.
+- Guru hanya melihat rekap/kelas-mapel yang diajar; wali kelas membaca nilai kelasnya via `classes.homeroom_teacher_id` (bukan role).
+- Hanya Admin commit/cancel promosi; Waka melihat pratinjau; Waka audit read-only.
+- Guru hanya mengelola asesmen/nilai untuk `class + subject + semester` yang ada di `schedules` miliknya; Admin semua; Waka baca semua + finalisasi, input nilai mengikuti jadwal yang diajar.
+- Perubahan asesmen/nilai ditolak jika `final_grades` scope sudah `FINAL`/`LOCKED`.
+- Finalisasi diblokir sampai semua komponen berbobot lengkap; unlock hanya Admin dengan alasan.
+- Unduhan nilai akhir: `read:nilai_own` + `assertScopeReadable` (guru pengampu, wali kelas, Admin, Waka); hanya snapshot `FINAL`/`LOCKED`; route mengembalikan `409` jika belum final.
+- Kategori asesmen wajib bermode; asesmen hanya boleh memakai kategori bermode sama; mode kategori tidak boleh diubah jika sudah dipakai asesmen.
+- Semua schema validasi di `lib/validators/*`; `assertPermission()` wajib di setiap Server Action.
 
-## 8. Non-Functional Requirements
+## 3. Functional Requirements
+
+### FR-01 Auth & Akun — P0
+
+- Email/password bcrypt cost 10; Auth.js v5 Credentials; JWT session 7 hari, cookie httpOnly.
+- Login gagal → pesan generik “Email atau password salah.”; sukses → `/dashboard`; logout menghapus cookie.
+- User nonaktif (`is_active=false`) atau soft-deleted tidak bisa login; session diperbarui dari DB saat login; `authorize()` memvalidasi `loginSchema`, cek user aktif, `bcrypt.compare`, ambil roles dari `user_roles`.
+- Multi-role via `user_roles`; `assertPermission(permission)` di DAL/action; tanpa email verification.
+- Ubah password sendiri (`/akun/password`): verifikasi password lama, password baru minimal 8 karakter dan harus berbeda dari password lama, tercatat di audit log; tidak memaksa logout (login berikutnya pakai password baru).
+
+### FR-02 Master Data — P0
+
+- CRUD tahun ajaran + aktivasi (hanya satu aktif), semester + aktivasi, jurusan, kelas, mapel, guru, siswa; enrollment; mapping guru–mapel.
+- Enrollment manual satuan & massal (checklist siswa per kelas), ubah kelas/status, pindah kelas massal, ubah status massal, reaktivasi; hanya dalam tahun ajaran sama; kenaikan tahun ajaran lewat `/promosi`. Enrollment massal melewati siswa yang sudah terdaftar dan melaporkan jumlahnya.
+- Mapping guru–mapel massal (satu guru, banyak mapel) melewati mapping yang sudah ada.
+- Semua tabel master punya `created_at`, `updated_at`, `deleted_at` bila relevan.
+- **Nonaktifkan** = `is_active = false` tanpa hapus; baris tetap tampil di filter Nonaktif dan dapat diaktifkan kembali. Menonaktifkan guru/siswa hanya ubah `is_active`. Soft delete (`deleted_at`) dipakai untuk jadwal & arsip transaksi; data soft-deleted tidak tampil di daftar operasional.
+- **Hapus** = hard delete hanya jika belum dipakai; jika ada relasi server menolak dengan pesan menyarankan Nonaktifkan. Tersedia untuk tahun ajaran, semester, jurusan, kelas, mapel, guru, siswa, kategori nilai, skema nilai dengan guard relasi. Jurnal, absensi, nilai final tidak boleh dihapus permanen (koreksi via edit/void terkontrol).
+- Semua aktivasi/nonaktivasi/hapus dicatat di `audit_logs`.
+- Siswa: aksi massal aktif/nonaktif untuk baris halaman aktif; seleksi lintas halaman belum ada.
+- Admin dapat reset password guru ke `test1234` dari daftar guru dengan konfirmasi + audit.
+- Validasi unik: nama tahun ajaran, kode jurusan, kode mapel, NISN, NIP, email user, kombinasi kelas `(academic_year_id, department_id, grade_level, section)`.
+- Hanya satu tahun ajaran aktif dan satu semester aktif; semester aktif harus pada tahun ajaran aktif.
+- Guru = `users` + role `GURU` + `teacher_profiles`.
+- Semua daftar master: pencarian server-side, filter status (Aktif/Nonaktif/Semua bila berlaku), sorting, pagination (default 20, opsi 10/20/50/100), per-page. Tabel kosong menampilkan empty state dengan tombol **Reset Filter**; baris nonaktif memakai badge netral `Nonaktif`.
+
+### FR-03 Jadwal, Hari Aktif, Susunan Jam — P0
+
+- CRUD jadwal per semester terikat semester, kelas, mapel, guru, hari, rentang periode (`period_start`/`period_end`), ruang.
+- Validasi bentrok guru dan kelas: overlap interval pada semester + hari sama, mengecualikan `id` yang diedit dan baris soft-deleted.
+- Hari aktif per semester (`semester_days`): 7 baris, default Senin–Jumat; Sabtu/Minggu dapat diaktifkan; menonaktifkan hari berjadwal ditolak. Hari aktif wajib punya minimal satu slot `LESSON` sebelum generator.
+- Susunan jam per hari (`time_slots`): jenis `LESSON`/`BREAK`/`PRAYER`, tiap entri punya jam mulai/selesai; `LESSON` punya nomor urut 1–20; jam antar entri tidak overlap dalam satu hari; nomor jam unik per hari per semester; seed contoh memuat jam pelajaran, istirahat, dan sholat dzuhur; dapat disalin dari hari lain. Istirahat/sholat tidak membuat baris `schedules`.
+- `schedules.period_start`/`period_end` wajib merujuk nomor jam `LESSON` yang tersedia pada hari tersebut; jadwal manual hanya pada hari aktif.
+- Jadwal ber-jurnal tidak boleh dihapus; perubahan guru pada slot ber-jurnal boleh karena `journals.teacher_id` snapshot.
+- Tampilan: guru melihat kalender mingguan baris per hari (mobile tab hari sticky horizontal; tiap hari memakai jam sendiri; chip istirahat/sholat bergaya tipis `slate` dashed; hari tanpa jam menampilkan pesan + ajakan atur jam). Admin/Waka memakai editor interaktif split-pane + daftar audit di bawahnya.
+- Editor interaktif Admin/Waka: grid mingguan pastel per mapel per kelas/guru; sidebar kelas/guru; inspector kanan **collapsible** dengan tab **Detail Blok** (ubah JP/mapel/guru/kelas/ruang, pindah/tukar, pecah/gabung/hapus/tambah) dan **Perlu Perhatian** (bentrok, slot kosong, guru overload, JP target vs aktual, pola sesi target Global/Override vs aktual, jadwal di luar kurikulum; klik temuan fokus kelas/guru). Pindah klik + drag-drop, tukar blok durasi sama; staged changes dengan **floating bottom action bar** (jumlah perubahan, Undo, Redo, Batal, Simpan Batch) yang hanya muncul saat ada perubahan belum disimpan; validasi bentrok/mapping/hari/jam di klien & server; transaksi batch + audit per jadwal.
+- Filter guru/kelas/mapel/hari + pencarian (Admin/Waka); daftar audit sorting, grouping per hari, pagination server-side.
+- **Kosongkan Jadwal** per semester (Admin/Waka): soft delete semua jadwal aktif semester, transaksi + audit `schedule.delete_all`; ditolak seluruhnya jika ada jadwal ber-jurnal.
+- **Salin Jadwal** dari semester sebelumnya (P1): sumber semester lebih awal (default terdekat); salin susunan jam hanya jika semester tujuan belum punya jam; mapping kelas mengikuti aturan promosi/kenaikan tingkat (X→XI), kelas tanpa padanan dilewati; jadwal dengan mapping/jam/bentrok bermasalah dilewati dan dilaporkan; satu transaksi + audit; tidak menghapus data tujuan.
+- Export jadwal pelajaran `.xlsx` matriks (Admin/Waka, `manage:jadwal`): satu sheet kolom hari/jam/waktu + pasangan Mapel–Guru per kelas, baris istirahat/sholat ter-merge, label hari vertikal, kolom `CEK GURU` berisi rumus `DUPLIKAT` + conditional formatting merah.
+- Variasi jam per hari didukung (mis. Jumat pendek); pola per pekan (pekan ujian) P2.
+
+### FR-04 Jurnal & Absensi — P0
+
+- Form jurnal per slot jadwal + tanggal; field materi (wajib), aktivitas (wajib), catatan (opsional).
+- Absensi exception-based: semua siswa default `HADIR`; guru hanya mengubah ketidakhadiran; status `SAKIT`, `IZIN`, `ALPA`, `DISPENSASI`; hanya baris tidak hadir disimpan ke `attendance_records`; catatan opsional per siswa.
+- Jurnal + absensi disimpan dalam **satu transaksi atomik**; unique `(schedule_id, date)`; jurnal ganda ditolak kecuali sedang mengedit jurnal yang sama.
+- Setelah simpan diarahkan ke detail jurnal; edit hanya guru pemilik atau Admin.
+- Riwayat jurnal guru + monitoring semua jurnal: pencarian materi/aktivitas/guru/mapel/kelas; filter semester/tanggal/guru/kelas/mapel; sorting; grouping per tanggal; pagination server-side; detail menampilkan daftar hadir/tidak hadir + statistik.
+- Dashboard guru: header tanggal Indonesia (zona `Asia/Jakarta`), jadwal hari ini sebagai kartu vertikal (rentang jam aktual + JP, mapel/kelas, status `Belum diisi`/`Sudah diisi`, tombol `Isi Jurnal`/`Lihat / Edit`), hanya milik guru login, semester aktif, empty state. Semua role di mobile/tablet (`< lg`) memakai bottom navigation bar berisi 4 tab pintasan utama (Hari Ini/Dashboard, Jadwal, Jurnal, Nilai) + tab **Menu** yang membuka drawer berisi **menu lengkap yang sama dengan desktop** sesuai role/permission (termasuk Rekap Absensi untuk guru dan seluruh section Admin/Waka). Di desktop (`>= lg`) guru murni memakai sidebar ramping 5 menu, sedangkan Admin/Waka/multi-role memakai sidebar collapsible ber-section. Multi-role (Waka+Guru) memakai dashboard dua zona: Zona 1 jadwal mengajar saya di atas, Zona 2 monitoring coverage sekolah di bawah.
+- Form jurnal: header ringkas sticky (mapel, kelas, tanggal, JP), materi & aktivitas textarea, catatan opsional dalam accordion, absensi memakai segmented pill `H/S/I/A/D` + pencarian siswa, ringkasan live, dan sticky bottom action bar dengan tombol submit full-width + state pending.
+- Monitoring Waka/Admin: ringkasan 4 KPI (total slot, sudah diisi, belum diisi, coverage %); hari libur menampilkan coverage `N/A` dan menyembunyikan daftar belum diisi; daftar belum diisi (guru, mapel, kelas, jam) dengan filter cepat kelas/mapel/guru; pilih tanggal monitoring.
+- Hari libur (`affects_journal=true`) pada dashboard/monitoring: banner “Hari libur: <nama>”, coverage `N/A`, sembunyikan “belum diisi”; **Tandai Libur** cepat dengan peringatan jumlah jurnal existing dan jurnal tidak dihapus.
+- Window edit 7 hari — P1.
+
+### FR-05 Naik Kelas / Promosi — P0
+
+- Pilih tahun ajaran asal & tujuan; mapping dari `class_promotion_rules`; jika belum ada dibuat mapping default: grade <12 → `PROMOTE` ke kelas tujuan grade+1 + section sama bila tersedia; grade 12 → `GRADUATE`.
+- Pratinjau menampilkan jumlah siswa per kelas dan ringkasan aksi; Waka dapat melihat pratinjau.
+- Commit atomik hanya Admin: buat `promotion_batches` `COMMITTED`, buat enrollment baru, tandai enrollment asal `COMPLETED`/`GRADUATED`; enrollment asal tidak dihapus; audit. Commit melalui Confirmation Modal yang merangkum dampak angka (total siswa aktif, naik kelas, lulus, tinggal) + checkbox konfirmasi yang wajib dicentang sebelum tombol konfirmasi aktif.
+- Cancel hanya batch `COMMITTED`, hanya Admin, hanya selama tahun ajaran tujuan belum aktif; hapus enrollment baru terkait batch, kembalikan enrollment asal `ACTIVE` + kosongkan `promotion_batch_id`, batch `CANCELLED` + audit.
+- Tidak boleh commit jika tahun tujuan sudah aktif.
+- Override status promosi per siswa via UI — P1 (backend mendukung status per enrollment); export hasil promosi — P1.
+
+### FR-06 Rekap & Laporan — P0
+
+- Rekap absensi filter rentang tanggal, kelas, mapel; kolom siswa, NISN, kelas, sakit, izin, alpa, dispensasi, total tidak hadir; ringkasan per kelas; pencarian siswa, sorting, pagination server-side; guru hanya kelas/mapel yang diajar.
+- Rekap jurnal per guru/periode; dashboard coverage harian.
+- Export Excel `.xlsx` rekap absensi sesuai filter aktif: sheet Ringkasan, Rekap per Kelas, Rekap per Mapel, Rekap Kelas-Mapel, Detail Siswa, Rekap Siswa-Mapel, Metodologi. Metrik: sesi/jurnal, siswa-sesi potensial, tingkat kehadiran/ketidakhadiran, persentase per status, tingkat risiko.
+- Rekap halaman hanya menampilkan siswa dengan minimal satu ketidakhadiran; export memuat seluruh siswa aktif pada kelas bersesi agar persentase terhitung.
+- Kehadiran = sesi jurnal × siswa aktif − ketidakhadiran, memakai enrollment saat laporan dibuat.
+- Download Excel siswa & guru (`.xlsx`) mengikuti filter aktif (tahun ajaran, kelas, gender, status, enrollment, mapel, pencarian) dan urutan tampilan, tanpa pagination.
+
+### FR-07 Audit Log — P1 (aksi kritis)
+
+- Mencatat minimal create/update/delete jadwal, commit/cancel promosi, perubahan status tahun ajaran/semester, ubah password, penilaian/finalisasi/lock/unlock, dataset master (daftar lengkap di `docs/architecture.md`).
+- Menampilkan waktu, aktor, action, entity, payload ringkas; filter aktor/aksi/entitas/tanggal, pencarian, sorting, pagination server-side.
+- Waka read-only. Admin (`delete:audit_log`) dapat hapus log tunggal, hapus massal hasil filter (wajib minimal satu filter), dan bersihkan log lebih lama dari N bulan (validasi 1–120 bulan; UI 3/6/12/24); aksi tercatat `audit.delete`/`audit.purge` dalam transaksi yang sama.
+
+### FR-08 Import/Export Excel Siswa — P1
+
+- `/admin/siswa`: unduh template `.xlsx` (mengikuti tahun ajaran filter, `?year=<id>`) dan unggah kembali.
+- Template sheet **Siswa** kolom NISN, Nama Lengkap, Jenis Kelamin (`L/P`), Tanggal Lahir (opsional `YYYY-MM-DD`), Kelas (opsional); sheet **Kelas** daftar kelas valid; sheet **Petunjuk**. NISN disimpan sebagai teks.
+- Jika Kolom Kelas diisi: import sekaligus membuat enrollment pada tahun ajaran tersebut dalam transaksi sama; nama kelas harus cocok.
+- NISN yang sudah terdaftar tidak dibuat ulang, tetapi tetap dapat di-enroll jika belum punya enrollment di tahun itu.
+- Validasi seluruh baris sebelum insert; file dengan baris error ditolak dengan laporan nomor baris; NISN duplikat dalam file error.
+- Batas: file `.xlsx` maks 5 MB dan 5.000 baris. Insert siswa, insert/reactivate enrollment, audit satu transaksi.
+- Excel import kurikulum & generator: lihat FR-10. Import guru belum ada.
+
+### FR-09 Notifikasi In-App — P2
+
+- Banner jadwal belum diisi tampil di dashboard guru; belum ada notifikasi in-app persisten.
+
+### FR-10 Kurikulum Kelas & Generator Jadwal — P0 (diimplementasikan)
+
+- `class_subjects`: JP mingguan (`weekly_periods`, 1–40) per kelas per mapel, berlaku satu tahun ajaran (kedua semester). `teaching_assignments`: pembagian JP ke guru (`weekly_periods` 1–40) + override sesi opsional `session_sizes` (array 1–40, total = JP guru). `session_patterns`: katalog opsi pola sesi global per JP guru (`weekly_periods`, `sizes` 1–40, `sort_order`), total tiap pola = JP.
+- Invariant: total JP guru = JP mapel; guru terpetakan di `teacher_subjects`; override `session_sizes` bila diisi berisi bilangan bulat 1–40 dan totalnya = JP guru; tiap baris `session_patterns` memiliki `SUM(sizes) = weekly_periods`; satu JP dapat banyak opsi pola (mis. 6 JP → `4+2`, `3+3`, `2+2+2`).
+- `/kurikulum` (Admin/Waka, `manage:kurikulum`): pilih tahun ajaran & kelas; atur JP mapel + pembagian guru + sesi; tambah mapel massal via checklist (lewati yang sudah ada); modal gabungan ubah JP + pembagian guru + sesi (JP dapat diturunkan asal total guru/sesi disesuaikan; tanpa guru terpetakan JP boleh diubah); hapus mapel dari kelas beserta pembagian gurunya; Pola Sesi Global dikelola per JP (tambah/ubah menerima banyak pola satu per baris, ubah mengganti seluruh opsi atomik, hapus semua opsi JP); peringatan total JP kelas ≠ kapasitas semester.
+- Import Excel kurikulum: template `.xlsx` kolom Kelas, Kode Mapel, Nama Mapel, JP per Minggu untuk semua kelas tahun ajaran terpilih; baris duplikat kelas+mapel dijumlahkan; mapel dicocokkan kode aktif (tidak membuat mapel baru); file ditolak seluruhnya bila ada baris tidak valid; idempotent: entri baru dibuat, entri lama diperbarui selama tidak lebih kecil dari total JP guru; pembagian sesi diatur setelah import; upsert + proteksi JP guru + audit dalam transaksi; unduh template ber-permission. Batas: 2.000 baris, 5 MB.
+- Readiness generator (`/jadwal/generate`, `manage:jadwal`): ditampilkan sebagai **checklist vertikal** dengan ikon status tegas (`✓` hijau, `!` kuning warning, `✕` merah error) dan deep-link perbaikan per baris (`/kurikulum`, `/kurikulum#pola-sesi`, `/jadwal/jam`); jika ada error, alert error terakhir tampil jelas dan tombol Buat Pratinjau disabled. Aturan: hari aktif punya jam, kurikulum tersedia, mapping lengkap, total JP efektif tiap kelas **sama dengan** kapasitas minggu (Σ slot `LESSON` per hari aktif di `/jadwal/jam`); kapasitas 0 JP error; kekurangan maupun kelebihan kapasitas kelas error; beban guru melebihi kapasitas error; JP mapel belum terbagi penuh error; override sesi ≠ JP guru error; JP punya pola global tetapi tak ada opsi feasible error; JP tanpa pola & tanpa override → fallback fleksibel + warning.
+- Pola/override strict: tiap ukuran sesi wajib blok utuh berurutan dalam satu hari, tidak dipecah; sesi dari assignment yang sama wajib di hari berbeda (maksimal satu sesi/hari); pola feasible bila jumlah sesi ≤ hari aktif dan tiap sesi muat dalam jam berurutan pada hari berbeda; `sort_order` pola preferensi lunak. Generator memilih salah satu opsi feasible.
+- Algoritma: heuristik greedy/penalty/randomized restart/repair merapikan blok (`maxConsecutive` fallback default 2, `restarts` default 24); jika masih ada slot kosong fallback CP-SAT (`or-tools-wasm`) dengan hard constraint setiap slot kelas terisi (`addExactlyOne`), bentrok guru, pemilihan opsi pola + penalti urutan, hint heuristik, batas waktu `timeLimitSeconds` (default 20, 1–120). Kapasitas mengikuti jam aktual tiap hari (bukan angka tetap).
+- Generate ditolak bila solver `INFEASIBLE`/`UNKNOWN`/`ERROR` dengan status & alasan dibedakan; `INFEASIBLE` dengan sesi strict menjalankan diagnosa relaksasi sesi fleksibel. Tidak menyimpan draft bila gagal; error terakhir disimpan per semester di `schedule_generation_errors` (pesan, waktu, user, opsi), tampil persisten di `/jadwal/generate`, dihapus otomatis setelah generate berikutnya berhasil; audit `schedule.run.failed`.
+- Draft disimpan di `schedule_runs` `DRAFT` dengan `payload` termasuk `selectedPatterns`; menampilkan alert bar **“Mode Pratinjau (DRAFT) — Jadwal aktif belum berubah.”** beserta tombol Commit ke Jadwal Aktif / Batalkan Draft; analitik pola (metrik, distribusi, ringkasan per kelas, detail mapel/guru/JP/pola/sesi/sumber Global/Override), pratinjau per kelas per hari `X/Y JP`, daftar jam kosong untuk draft lama; audit `schedule.run.create`.
+- Commit memvalidasi ulang hari aktif, periode, konflik guru/kelas, mapping, dan **coverage penuh** (rollback/tolak bila ada jam kosong); audit `schedule.run.commit`; cancel ubah status `CANCELLED` + audit; run `DRAFT`/`CANCELLED` dapat dihapus permanen + audit `schedule.run.delete`, run `COMMITTED` dilindungi. Setelah commit diarahkan ke `/jadwal` editor. Draft tidak mengubah `schedules` sampai commit.
+
+### FR-11 Kalender Akademik & Hari Libur — P0
+
+- `semester_calendar_events` berbasis rentang tanggal; jenis `HOLIDAY`, `EXAM`, `EVENT`, `OTHER`; `affects_journal` default true; catatan opsional.
+- `/kalender-akademik` (Admin/Waka, `manage:kalender_akademik`): daftar per semester, filter bulan, CRUD; libur sehari `start_date = end_date`.
+- Validasi: rentang di dalam semester, `end_date >= start_date`, tidak overlap dengan event lain pada semester sama; input retroaktif diizinkan.
+- `affects_journal=true` mengecualikan monitoring/coverage; dashboard & monitoring menampilkan state libur; jurnal existing tetap tersimpan, tidak dihapus, tetap dihitung di rekap absensi; retroaktif tidak mengubah histori/snapshot coverage. `saveJournal` tidak diblokir pada hari libur.
+- Aksi cepat Tandai Libur dari monitoring: prefill tanggal, `HOLIDAY`, `affects_journal=true`, peringatan jumlah jurnal existing.
+
+### FR-12 Penilaian Siswa — P0
+
+- `assessment_categories`: nama + `default_mode` wajib `FORMATIF`/`SUMATIF`; unique `(nama, mode)` untuk baris belum dihapus; seed default 11 kategori (Tugas, Kuis, Praktik, Proyek, Ulangan Harian, ASTS, ASAT, Lainnya; Praktik/Proyek/Lainnya tersedia untuk Formatif & Sumatif); nonaktif tanpa hapus asesmen lama; hard delete hanya jika belum dipakai asesmen; mode tidak boleh diubah jika sudah dipakai asesmen.
+- `grading_schemes` per semester + mapel: bobot absensi, formatif, sumatif (masing-masing ≥0, total 100%), kebijakan absensi `ALPA_ONLY` (default) / `ALL_ABSENCES`, `kktp` opsional, `rounding` 0–2 desimal; satu skema aktif per semester+mapel; fallback bila belum ada: absensi 10%, formatif 40%, sumatif 50%, `ALPA_ONLY`, pembulatan 0.
+- `assessments`: mode `FORMATIF`/`SUMATIF`, kategori bermode sama, judul, tanggal opsional, `max_score > 0` default 100, `weight` opsional ≥0, status `DRAFT`/`SUBMITTED`/`LOCKED`; unique `(semester_id, class_id, subject_id, title)` untuk belum dihapus; tahun ajaran diturunkan dari `semester_id`.
+- `grade_entries`: per siswa per asesmen; skor `0..max_score`, `remedial_score` tersimpan (belum dipakai rumus/UI), catatan opsional; simpan nilai mengubah asesmen `SUBMITTED` jika semua siswa terisi, selain itu `DRAFT`.
+- Rumus: `nilai_formatif` = rata-rata berbobot asesmen FORMATIF; `nilai_sumatif` = rata-rata berbobot asesmen SUMATIF; asesmen `weight` kosong dihitung bobot 1; nilai asesmen dinormalisasi `score / max_score × 100`; `nilai_akhir = (w_absensi×nilai_absensi + w_formatif×nilai_formatif + w_sumatif×nilai_sumatif)/100`; pembulatan mengikuti `rounding`.
+- Nilai absensi dari jurnal + absensi: `ALPA_ONLY` hanya mengurangi alpa: `(total_sesi − jumlah_ALPA)/total_sesi×100`; `ALL_ABSENCES` mengurangi sakit+izin+alpa+dispensasi: `(total_sesi − total_ketidakhadiran)/total_sesi×100`; `total_sesi` = jurnal kelas+mapel+semester; jika belum ada jurnal dan bobot absensi >0 → komponen belum lengkap.
+- Finalisasi diblokir bila ada komponen berbobot atau siswa belum lengkap; finalisasi menyimpan snapshot `final_grades` + `weights_snapshot` status `FINAL` (transaksi + audit `nilai.finalize`).
+- Lock: `final_grades` scope → `LOCKED` + `locked_at`/`locked_by`, asesmen scope → `LOCKED`, audit `nilai.lock`. Unlock hanya Admin melalui Confirmation Modal yang mewajibkan input **Alasan Unlock** (minimal 5 karakter) sebelum tombol konfirmasi aktif; `final_grades` → `DRAFT`, asesmen → `SUBMITTED`, audit `nilai.unlock`. Selama `FINAL`/`LOCKED`, perubahan asesmen/nilai/skema ditolak.
+- UI penilaian: form buat asesmen memakai 2 kartu radio besar `FORMATIF`/`SUMATIF` sebelum dropdown kategori terfilter; halaman kelas-mapel menampilkan banner status `DRAFT`/`FINAL`/`LOCKED` tegas, rekap siswa sticky first column, highlight `bg-rose-50/60` di bawah KKTP, dan tombol **Filter siswa belum dinilai** saat finalisasi diblokir; grid input nilai memakai `inputmode="decimal"` dan sticky kolom siswa.
+- Guru kelola hanya kelas-mapel di jadwalnya; wali kelas baca kelasnya; Admin semua; Waka baca semua + finalisasi.
+- Setelah `FINAL`/`LOCKED`, guru pengampu & wali kelas dapat unduh daftar nilai akhir `.xlsx` dari snapshot (`/nilai/[classId]/[subjectId]/export`); `DRAFT` tidak bisa (409).
+- `/nilai/rekap`: matriks siswa aktif × mapel kurikulum kelas; Admin/Waka semua kelas, wali kelas kelasnya; snapshot `FINAL`/`LOCKED`; sel belum final ditandai kuning dihitung belum lengkap; export Excel 3 sheet (Rekap Nilai, Status Finalisasi, Detail Komponen); boleh export walau sebagian belum final + banner peringatan.
+- P5/PKL/UKK, remedial otomatis, predikat/deskripsi, ranking, akses siswa/orang tua, integrasi nilai ke promosi: di luar fase 1/scope.
+
+## 4. Non-Functional Requirements
 
 | Aspek | Target |
 |---|---|
-| Performa | TTFB halaman utama < 2 detik; query DB < 200 ms |
-| Skalabilitas | 1.500 siswa, 80 guru, 60 kelas, ±50.000 jurnal/tahun; daftar data memakai pagination server-side (default 20, opsi 10/20/50/100) |
-| Availability | 99% best effort pada Hobby tier |
-| Keamanan | bcrypt, cookie httpOnly, CSRF bawaan Server Actions/Auth.js, otorisasi di DAL/action |
-| Aksesibilitas | WCAG 2.1 AA untuk alur utama |
-| Auditabilitas | Aksi kritis tercatat di `audit_logs` |
+| Performa | TTFB halaman utama <2 detik; query DB <200 ms |
+| Skalabilitas | 1.500 siswa, 80 guru, 60 kelas, ±50.000 jurnal/tahun; daftar server-side (default 20, opsi 10/20/50/100) |
+| Availability | 99% best effort Hobby tier |
+| Keamanan | bcrypt, cookie httpOnly, CSRF bawaan Server Actions/Auth.js, otorisasi DAL/action |
+| Aksesibilitas | WCAG 2.1 AA alur utama; target sentuh ≥44 px (`h-11`), fokus keyboard terlihat (`focus-visible:ring`), Esc menutup modal, input mobile `text-base` (16 px) |
+| Auditabilitas | Aksi kritis di `audit_logs` |
 | Backup | Neon PITR sesuai tier + export Excel rekap |
-| Zona waktu | Tanggal “hari ini” dihitung pada `Asia/Jakarta` |
+| Zona waktu | “Hari ini” dihitung `Asia/Jakarta` |
 
----
+## 5. Batasan Teknis & Keputusan
 
-## 9. Batasan Teknis dan Keputusan
+- Vercel Hobby hanya non-komersial; upgrade wajib jika dikomersialkan. Neon Free: 1 GB storage, 100 CU-hours/bulan; HTTP driver untuk query biasa, Pool untuk transaksi.
+- Auth.js v5 Credentials tanpa verifikasi email; tanpa Redis/queue; semua proses sinkron; promosi batch insert satu transaksi.
+- Cache Components dimatikan; dashboard dynamic rendering; caching selektif bila perlu.
+- Form native `<form>` + Server Actions + `useActionState`/`useFormStatus`; Zod single source validasi; tanpa react-hook-form. UI primitives lokal `components/ui` gaya shadcn/ui tanpa Radix. Font utama Plus Jakarta Sans; token warna & status semantik mengikuti `docs/panduan_redesain_ui_ux_sijar.md` dan `docs/ui-ux-concept.md`; navigasi role-adaptive (semua role memakai bottom nav + drawer Menu full di mobile/tablet; guru mobile-first, Admin/Waka desktop-first sidebar ber-section).
+- Asumsi sekolah punya koneksi internet stabil.
+- Milestone M0–M4 selesai; M5 Pilot belum — detail status & gap: `docs/implementation-status.md`.
 
-- **Vercel Hobby** hanya untuk non-komersial. Upgrade wajib jika dikomersialkan.
-- **Neon Free**: 1 GB storage, 100 CU-hours/bulan. Gunakan HTTP driver untuk query biasa dan Pool driver untuk transaksi.
-- **Auth.js v5** Credentials, tanpa email verification.
-- **Tanpa Redis/queue**. Semua proses sinkron; promosi memakai batch insert dalam satu transaksi.
-- **Cache Components dimatikan** karena hampir semua halaman dashboard bergantung pada session dan data real-time. Halaman dashboard memakai dynamic rendering; caching dilakukan secara selektif bila diperlukan.
-- **Form:** native `<form>` + Server Actions + `useActionState`; Zod menjadi single source of truth validasi. Tidak memakai react-hook-form pada v1.
-- **UI primitives:** komponen lokal `components/ui` bergaya shadcn/ui, tanpa Radix pada v1.
-- **Asumsi:** sekolah memiliki koneksi internet yang stabil.
+## 6. Keputusan Produk
 
----
+1. Waka tidak boleh eksekusi promosi — hanya Admin.
+2. Window edit jurnal: v1 tanpa batas; P1 7 hari.
+3. Wali kelas eksplisit? Tidak; pakai `classes.homeroom_teacher_id`.
+4. Retensi data lulusan: belum diputuskan; data tidak dihapus di v1.
+5. Jurnal KBM di luar jadwal: tidak ada di v1.
+6. Predikat/deskripsi rapor & integrasi nilai ke promosi: fase lanjutan; fase 1 simpan snapshot nilai akhir.
+7. Akses nilai siswa/orang tua: fase lanjutan; fase 1 hanya Admin, Waka, Guru.
 
-## 10. Rencana Rilis
-
-| Milestone | Isi | Status |
-|---|---|---|
-| **M0 Fondasi** | Setup stack, auth, RBAC, schema, app shell, seed | Selesai |
-| **M1 Jadwal** | CRUD jadwal, susunan jam + istirahat/sholat, kalender responsif, validasi bentrok | Selesai |
-| **M1a Hari aktif & jam per hari** | `semester_days`, jam per hari, kalender baris per hari, copy per hari | Selesai |
-| **M1b Kurikulum & generator** | JP mapel per kelas, pembagian guru, readiness, engine, draft/commit | Selesai |
-| **M1c Kalender akademik** | Event libur/ujian berbasis rentang, state libur monitoring | Selesai |
-| **M2 Jurnal + Absensi** | Alur guru, transaksi atomik, monitoring, riwayat | Selesai |
-| **M2a Penilaian** | Kategori, skema bobot, asesmen formatif/sumatif, grid nilai, finalisasi snapshot, lock/unlock | Selesai |
-| **M3 Naik Kelas** | Mapping, pratinjau, commit, cancel, audit | Selesai (override per siswa P1) |
-| **M4 Rekap + Laporan** | Rekap absensi, coverage jurnal, export Excel analitik | Selesai |
-| **M5 Pilot** | UAT, perbaikan, dokumentasi | Belum |
-
----
-
-## 11. Risiko dan Mitigasi
-
-| Risiko | Dampak | Mitigasi |
-|---|---|---|
-| Guru lupa mengisi jurnal | Data tidak lengkap | Dashboard “belum diisi” + monitoring Waka |
-| Salah eksekusi naik kelas | Data siswa rusak | Pratinjau, commit atomik, cancel batch, audit |
-| Nilai berubah setelah rapor final | Rapor historis tidak konsisten | Snapshot `final_grades`, lock, unlock Admin + audit |
-| Bobot/komponen nilai belum lengkap | Finalisasi salah | Blokir finalisasi, tampilkan komponen kosong per siswa |
-| Guru mengubah nilai siswa lain | Kebocoran/kecurangan | Ownership check via `schedules`, permission, audit |
-| Kuota Neon habis | Aplikasi down | Query efisien, index, pantau usage |
-| Vercel Hobby komersial | Pelanggaran ToS | Dokumentasikan upgrade |
-| Perubahan jadwal setelah jurnal | Data tidak konsisten | Snapshot `journals.teacher_id`, larang hapus slot ber-jurnal |
-| Timezone server | Salah hari | Helper tanggal `Asia/Jakarta` di `lib/date.ts` |
-
----
-
-## 12. Pertanyaan Terbuka
-
-1. Apakah Waka boleh eksekusi promosi? **Keputusan v1: hanya Admin.**
-2. Window edit jurnal? **Keputusan v1: tanpa batas; P1 7 hari.**
-3. Wali kelas eksplisit? **Tidak; gunakan `classes.homeroom_teacher_id`.**
-4. Retensi data lulusan? **Belum diputuskan; data tidak dihapus pada v1.**
-5. Jurnal untuk KBM di luar jadwal? **Tidak ada di v1.**
-6. Predikat/deskripsi rapor dan integrasi nilai ke promosi? **Fase lanjutan; fase 1 menyimpan snapshot nilai akhir.**
-7. Akses nilai untuk siswa/orang tua? **Fase lanjutan; fase 1 hanya Admin, Waka, dan Guru.**
-
----
-
-## 13. Glosarium
+## 7. Glosarium
 
 - **Jurnal** — catatan satu pertemuan KBM, terikat `schedule_id` + `date`.
 - **Slot jadwal** — kombinasi guru × mapel × kelas × semester × hari × jam.
-- **Hari aktif** — hari dalam sepekan yang dipakai pada suatu semester (`semester_days`).
-- **Susunan jam** — daftar entri jam per hari berisi jam pelajaran, istirahat, atau waktu sholat beserta jam mulai/selesai.
-- **JP mapel kelas** — jumlah jam pelajaran mingguan suatu mapel pada suatu kelas (`class_subjects`).
-- **Pembagian JP** — alokasi JP mapel kelas ke satu atau beberapa guru (`teaching_assignments`).
-- **Draft generator** — hasil pratinjau jadwal (`schedule_runs`) yang belum mengubah `schedules` sampai di-commit.
-- **Kalender akademik** — event berbasis rentang tanggal (libur/ujian/kegiatan) yang dapat mengecualikan monitoring jurnal.
+- **Hari aktif** — hari sepekan yang dipakai pada suatu semester (`semester_days`).
+- **Susunan jam** — entri jam per hari: pelajaran, istirahat, atau sholat beserta mulai/selesai (`time_slots`).
+- **JP mapel kelas** — JP mingguan mapel pada kelas (`class_subjects`).
+- **Pembagian JP** — alokasi JP mapel kelas ke guru (`teaching_assignments`).
+- **Pola sesi global** — opsi ukuran sesi per JP guru (`session_patterns`).
+- **Draft generator** — pratinjau `schedule_runs` yang belum mengubah `schedules`.
+- **Kalender akademik** — event rentang tanggal libur/ujian/kegiatan yang dapat mengecualikan monitoring.
 - **Enrollment** — penempatan siswa pada kelas di tahun ajaran tertentu.
 - **Batch promosi** — satu eksekusi naik kelas untuk transisi tahun ajaran.
-- **Coverage jurnal** — persentase slot yang sudah diisi jurnal pada periode tertentu.
-- **Snapshot guru** — `journals.teacher_id` disalin saat jurnal dibuat agar histori tidak berubah.
-- **Asesmen formatif** — penilaian untuk umpan balik pembelajaran (Tugas, Kuis, Praktik, Proyek).
-- **Asesmen sumatif** — penilaian untuk laporan capaian (Ulangan Harian, ASTS, ASAT).
-- **Skema penilaian** — bobot absensi, formatif, dan sumatif per semester + mapel; total 100%.
-- **Nilai akhir** — hasil berbobot komponen absensi, formatif, dan sumatif yang disimpan sebagai snapshot di `final_grades`.
-- **Nilai absensi** — persentase kehadiran dari jurnal; `ALPA_ONLY` hanya mengurangi alpa, `ALL_ABSENCES` mengurangi semua ketidakhadiran.
-
-
+- **Coverage jurnal** — persentase slot berjurnal pada periode tertentu.
+- **Snapshot guru** — `journals.teacher_id` disalin saat jurnal dibuat.
+- **Asesmen formatif** — penilaian umpan balik pembelajaran (Tugas, Kuis, Praktik, Proyek).
+- **Asesmen sumatif** — penilaian laporan capaian (Ulangan Harian, ASTS, ASAT).
+- **Skema penilaian** — bobot absensi, formatif, sumatif per semester+mapel total 100%.
+- **Nilai akhir** — hasil berbobot komponen yang disimpan sebagai snapshot `final_grades`.
+- **Nilai absensi** — persentase kehadiran dari jurnal; `ALPA_ONLY` hanya alpa, `ALL_ABSENCES` semua ketidakhadiran.

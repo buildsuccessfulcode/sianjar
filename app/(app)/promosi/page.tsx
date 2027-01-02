@@ -8,7 +8,7 @@ import {
   Shuffle,
 } from "lucide-react";
 
-import { ActionForm } from "@/components/ui/action-form";
+import { CommitPromotionForm } from "@/components/domain/promotion-commit-form";
 import { Alert } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import {
@@ -20,7 +20,7 @@ import {
 } from "@/components/ui/card";
 import { ConfirmSubmit } from "@/components/ui/confirm-submit";
 import { FilterBar } from "@/components/ui/filter-bar";
-import { Checkbox, Field, Select } from "@/components/ui/form";
+import { Field, Select } from "@/components/ui/form";
 import { HiddenParams } from "@/components/ui/hidden-params";
 import { ListQueryHidden } from "@/components/ui/list-query-hidden";
 import { NavigationSubmitButton } from "@/components/ui/navigation-submit-button";
@@ -369,29 +369,18 @@ export default async function PromotionPage({
                   </CardDescription>
                 </CardHeader>
                 <CardContent>
-                  <ActionForm
+                  <CommitPromotionForm
                     action={runPromotion}
-                    submitLabel="Commit Promosi"
-                    pendingText="Memproses siswa..."
-                  >
-                    <input type="hidden" name="returnTo" value={returnTo} />
-                    <input
-                      type="hidden"
-                      name="fromAcademicYearId"
-                      value={fromId}
-                    />
-                    <input
-                      type="hidden"
-                      name="toAcademicYearId"
-                      value={toId}
-                    />
-                    <Checkbox
-                      id="confirm"
-                      name="confirm"
-                      label="Saya sudah memeriksa pratinjau dan memahami aksi ini."
-                      required
-                    />
-                  </ActionForm>
+                    returnTo={returnTo}
+                    fromAcademicYearId={fromId}
+                    toAcademicYearId={toId}
+                    summary={{
+                      totalStudents: previewData.totalStudents,
+                      promote: previewData.summary.promote,
+                      retain: previewData.summary.retain,
+                      graduate: previewData.summary.graduate,
+                    }}
+                  />
                 </CardContent>
               </Card>
             )

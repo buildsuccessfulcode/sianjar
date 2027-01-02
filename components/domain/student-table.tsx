@@ -8,6 +8,7 @@ import { ConfirmSubmit } from "@/components/ui/confirm-submit";
 import { Checkbox, Field, Input, Select } from "@/components/ui/form";
 import { ModalForm } from "@/components/ui/modal-form";
 import { SortableHead } from "@/components/ui/sortable-head";
+import { TableEmptyRow } from "@/components/ui/table-empty-row";
 import {
   Table,
   TableBody,
@@ -337,11 +338,11 @@ export function StudentTable({
             </TableRow>
           ))}
           {rows.length === 0 ? (
-            <TableRow>
-              <TableCell colSpan={8} className="text-center text-slate-500">
-                Tidak ada siswa pada filter ini.
-              </TableCell>
-            </TableRow>
+            <TableEmptyRow
+              colSpan={8}
+              title="Tidak ada siswa pada filter ini."
+              resetHref={basePath}
+            />
           ) : null}
         </TableBody>
       </Table>

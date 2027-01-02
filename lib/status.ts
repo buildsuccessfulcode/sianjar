@@ -9,7 +9,9 @@ export type BadgeVariant =
   | "warning"
   | "danger"
   | "info"
-  | "neutral";
+  | "neutral"
+  | "primary"
+  | "violet";
 
 export const ATTENDANCE_UI_LABELS: Record<"HADIR" | AttendanceStatus, string> = {
   HADIR: "Hadir",
@@ -24,10 +26,10 @@ export const ATTENDANCE_UI_VARIANTS: Record<
   BadgeVariant
 > = {
   HADIR: "success",
-  SAKIT: "warning",
-  IZIN: "info",
+  SAKIT: "info",
+  IZIN: "warning",
   ALPA: "danger",
-  DISPENSASI: "neutral",
+  DISPENSASI: "violet",
 };
 
 export const ENROLLMENT_VARIANTS: Record<EnrollmentStatus, BadgeVariant> = {

@@ -131,7 +131,7 @@ export function TeachingCalendar({
 
   return (
     <div className="space-y-4">
-      <div className="flex gap-2 overflow-x-auto pb-1 lg:hidden">
+      <div className="sticky top-[72px] z-20 -mx-1 flex gap-2 overflow-x-auto bg-white/95 px-1 py-2 backdrop-blur lg:hidden">
         {days.map((day) => {
           const count = schedules.filter(
             (row) => row.dayOfWeek === day.dayOfWeek,
@@ -236,17 +236,12 @@ function DayRow({
             {nonLessonSlots.map((slot) => (
               <span
                 key={slot.id}
-                className={cn(
-                  "inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-medium",
-                  slot.kind === "BREAK"
-                    ? "bg-amber-100 text-amber-800"
-                    : "bg-sky-100 text-sky-800",
-                )}
+                className="inline-flex items-center gap-1 rounded-full border border-dashed border-slate-300 bg-slate-100/80 px-2 py-0.5 text-[10px] font-medium text-slate-500"
               >
                 {slot.kind === "BREAK" ? (
-                  <Coffee className="h-2.5 w-2.5" />
+                  <Coffee className="h-2.5 w-2.5 text-slate-400" />
                 ) : (
-                  <Moon className="h-2.5 w-2.5" />
+                  <Moon className="h-2.5 w-2.5 text-slate-400" />
                 )}
                 {shortTime(slot.startTime)} {slot.label}
               </span>

@@ -12,6 +12,7 @@ import { PageHeader } from "@/components/ui/page-header";
 import { Pagination } from "@/components/ui/pagination";
 import { SearchField } from "@/components/ui/search-field";
 import { SortableHead } from "@/components/ui/sortable-head";
+import { TableEmptyRow } from "@/components/ui/table-empty-row";
 import {
   Table,
   TableBody,
@@ -416,11 +417,11 @@ export default async function AcademicYearPage({
               </TableRow>
             ))}
             {yearResult.rows.length === 0 ? (
-              <TableRow>
-                <TableCell colSpan={4} className="text-center text-slate-500">
-                  Tidak ada tahun ajaran pada filter ini.
-                </TableCell>
-              </TableRow>
+              <TableEmptyRow
+                colSpan={4}
+                title="Tidak ada tahun ajaran pada filter ini."
+                resetHref={BASE_PATH}
+              />
             ) : null}
           </TableBody>
         </Table>
@@ -622,11 +623,11 @@ export default async function AcademicYearPage({
               </TableRow>
             ))}
             {semesterResult.rows.length === 0 ? (
-              <TableRow>
-                <TableCell colSpan={5} className="text-center text-slate-500">
-                  Tidak ada semester pada filter ini.
-                </TableCell>
-              </TableRow>
+              <TableEmptyRow
+                colSpan={5}
+                title="Tidak ada semester pada filter ini."
+                resetHref={BASE_PATH}
+              />
             ) : null}
           </TableBody>
         </Table>

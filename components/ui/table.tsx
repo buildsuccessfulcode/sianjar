@@ -74,7 +74,7 @@ export function TableHead({
   return (
     <th
       className={cn(
-        "whitespace-nowrap px-5 py-3.5 text-left text-xs font-semibold uppercase tracking-wide text-slate-500",
+        "whitespace-nowrap px-3 py-2.5 text-left text-xs font-semibold uppercase tracking-wide text-slate-500",
         className,
       )}
       {...props}
@@ -88,7 +88,10 @@ export function TableCell({
 }: TdHTMLAttributes<HTMLTableCellElement>) {
   return (
     <td
-      className={cn("px-5 py-4 align-middle text-slate-600", className)}
+      className={cn(
+        "px-3 py-2 align-middle tabular-nums text-slate-600",
+        className,
+      )}
       {...props}
     />
   );
@@ -105,7 +108,7 @@ export function TableGroupRow({
     <tr className="bg-slate-50/80">
       <td
         colSpan={colSpan}
-        className="px-5 py-2.5 text-xs font-semibold uppercase tracking-wide text-slate-500"
+        className="px-3 py-2 text-xs font-semibold uppercase tracking-wide text-slate-500"
       >
         {children}
       </td>

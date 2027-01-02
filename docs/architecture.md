@@ -1,559 +1,258 @@
 # Architecture & Development Guide — SiJAR
 
-Dokumen ini menjelaskan bagaimana kode disusun dan aturan yang harus diikuti saat menambah fitur.
+Aturan produk/ownership: `docs/prd.md`. Model data: `docs/database-concept.md`. UI: `docs/ui-ux-concept.md`.
 
----
-
-## 1. Stack dan Versi
+## 1. Stack, Versi & Keputusan
 
 | Layer | Teknologi |
 |---|---|
-| Framework | Next.js `16.4.6` (App Router, Server Components, Server Actions) |
-| UI runtime | React `19.3.1` |
-| Styling | Tailwind CSS `4` (via `@tailwindcss/turbopack`) |
+| Framework | Next.js `16.4.6` (App Router, Server Components, Server Actions) — `next`, `react`, `react-dom`, `eslint-config-next` di-pin eksak di `package.json` |
+| UI runtime | React `19.3.1`; Tailwind CSS `4` (`@tailwindcss/turbopack`); `lucide-react`; `tailwind-merge`; Plus Jakarta Sans + Geist Mono via `next/font/google` |
 | Auth | `next-auth@beta` (Auth.js v5), Credentials, JWT 7 hari |
-| Database | Neon PostgreSQL + Drizzle ORM |
-| DB driver | `@neondatabase/serverless` — HTTP untuk reads, Pool untuk transaksi |
-| Validasi | Zod |
-| Ikon | lucide-react |
-| Password | bcryptjs |
-| Excel | exceljs (template + parsing import siswa dan kurikulum) |
+| Database | Neon PostgreSQL + Drizzle ORM (`drizzle-orm`); driver `@neondatabase/serverless` (HTTP reads, Pool transaksi) |
+| Validasi | Zod (`zod` 4) |
+| Password / Excel / Solver | `bcryptjs` / `exceljs` / `or-tools-wasm` |
 | Deploy | Vercel + Neon |
 
-`next`, `react`, `react-dom`, dan `eslint-config-next` di-pin **eksak** di `package.json` (tanpa `^`) agar upgrade framework selalu disengaja. Paket lain memakai rentang semver dan boleh di-`npm update` selama masih di versi minor/patch.
+**Keputusan penting:**
+- **Cache Components dimatikan.** Dashboard bergantung session/data real-time; `next.config.ts` tidak mengaktifkan `cacheComponents`/`partialPrefetching`; halaman dashboard dynamic rendering.
+- **Tidak memakai `middleware`/`proxy` untuk otorisasi.** Proteksi di server component/data access/server action; redirect optimistik oleh `getCurrentUser()` di DAL.
+- **Tidak memakai Auth.js adapter.** Sesi JWT; `users` dan `user_roles` dibaca saat authorize/login; menghindari tabel adapter.
+- **Server Actions adalah mutation layer.** Tidak ada route API CRUD kecuali export Excel (rekap absensi, nilai akhir, rekap nilai per kelas, jadwal pelajaran, siswa, guru) dan unduh template import (siswa, kurikulum). Upload Server Action `bodySizeLimit: "6mb"` (file dibatasi 5 MB).
+- **Form:** native `<form>` + `useActionState`/`useFormStatus`; Zod sumber validasi tunggal.
+- **Generator jadwal:** heuristik greedy dulu; bila masih ada slot kosong, `lib/schedule-generator/cp-sat.ts` memanggil CP-SAT (`or-tools-wasm`, dynamic import, server-only) dengan tiap slot kelas sebagai hard constraint `addExactlyOne`. Generate ditolak bila solver `INFEASIBLE`/`UNKNOWN`; commit memvalidasi coverage penuh. `next.config.ts` memakai `serverExternalPackages: ["or-tools-wasm"]` + `outputFileTracingExcludes` agar hanya WASM CP-SAT (~18 MB) yang ikut ke function Vercel; **jangan hapus konfigurasi ini**.
+- Versi dependency aktual & riwayat audit: `docs/ARCHIVE.md`.
 
-### Pemeliharaan dependency
-
-Audit dependency terakhir: **2026-11-27** (Node `24.x`, npm `11.x`).
-
-Update yang dilakukan (patch/minor, aman dalam semver):
-
-| Paket | Sebelum | Sesudah |
-|---|---|---|
-| `next` | 16.4.3 | 16.4.6 |
-| `eslint-config-next` | 16.4.3 | 16.4.6 |
-| `react` / `react-dom` | 19.3.0 | 19.3.1 |
-| `lucide-react` | 1.61.0 | 1.81.0 |
-| `tailwindcss` / `@tailwindcss/turbopack` | 4.3.3 | 4.3.5 |
-| `tailwind-merge` | 3.7.0 | 3.7.1 |
-| `@neondatabase/serverless` | 1.2.0 | 1.2.1 |
-| `ws` | 8.22.0 | 8.23.0 |
-| `@types/react` | 19.3.0 | 19.3.3 |
-| `@types/node` | 20.19.43 (`^20`) | 24.19.4 (`^24`, diselaraskan dengan runtime Node 24) |
-
-Major yang **sengaja ditunda** (perlu task migrasi terpisah + verifikasi penuh):
-
-| Paket | Versi kini | Versi major terbaru | Alasan ditunda |
-|---|---|---|---|
-| `typescript` | 5.9.3 | 7.0.2 | Lompatan major besar (5→7), perlu evaluasi breaking change compiler dan plugin. |
-| `eslint` | 9.39.5 | 10.15.0 | Major baru; konfigurasi flat config & `eslint-config-next` perlu disesuaikan. |
-| `next-auth` | 5.0.0-beta.32 | 4.24.15 (stable) | Proyek sengaja memakai Auth.js v5 beta; "latest" adalah v4 sehingga tidak relevan untuk diturunkan. |
-
-Kebijakan: lakukan audit dependency berkala, update patch/minor lebih dulu, dan jalankan `npm run typecheck`, `npm run lint`, serta `npm run build` setelah setiap update. Pecah upgrade major menjadi PR tersendiri.
-
-### Keputusan penting
-
-- **Cache Components dimatikan.** Dashboard bergantung pada session dan data real-time. `next.config.ts` tidak mengaktifkan `cacheComponents`/`partialPrefetching`. Halaman dashboard memakai dynamic rendering.
-- **Tidak memakai `middleware`/`proxy` untuk otorisasi.** Semua proteksi dilakukan di server component/data access/server action sesuai rekomendasi Next.js. Redirect optimistik ditangani `getCurrentUser()` di DAL.
-- **Tidak memakai Auth.js adapter.** Sesi JWT; `users` dan `user_roles` dibaca pada saat authorize/login. Ini menghindari tabel adapter tambahan.
-- **Server Actions adalah mutation layer.** Tidak ada route API CRUD kecuali export Excel (rekap absensi dan nilai akhir) serta unduh template import. Server Action upload memakai `bodySizeLimit: "6mb"` (file dibatasi 5 MB).
-- **Form menggunakan native form + `useActionState`/`useFormStatus`.** Zod adalah sumber validasi tunggal.
-- **Generator jadwal memakai CP-SAT (`or-tools-wasm`).** Heuristik greedy tetap menjadi jalur cepat; bila masih ada slot kosong, `lib/schedule-generator/cp-sat.ts` memanggil CP-SAT (WASM) dengan tiap slot kelas sebagai hard constraint `addExactlyOne`. Generate ditolak bila solver `INFEASIBLE`/`UNKNOWN`, dan commit memvalidasi coverage penuh. `next.config.ts` memakai `serverExternalPackages: ["or-tools-wasm"]` + `outputFileTracingExcludes` agar hanya WASM CP-SAT (~18 MB) yang ikut ke function Vercel.
-
----
-
-## 2. Struktur Folder
+## 2. Struktur Folder & File Inti
 
 ```text
 app/
-  layout.tsx                     root layout
-  globals.css                    Tailwind + design token
-  icon.svg                       favicon SVG (file convention Next)
-  favicon.ico                    favicon fallback multi-size
-  apple-icon.png                 apple-touch-icon 180x180
-  manifest.ts                    web app manifest + ikon PWA
-  page.tsx                       redirect ke /dashboard atau /login
-  (auth)/
-    login/page.tsx
-    login/actions.ts
-  (app)/
-    layout.tsx                   AppShell + guard session
+  layout.tsx, globals.css, page.tsx (redirect /dashboard|/login), error/loading
+  icon.svg, favicon.ico, apple-icon.png, manifest.ts
+  (auth)/login/{page.tsx, login-form.tsx, actions.ts}
+  (app)/layout.tsx (AppShell + guard session), actions.ts (logout), error.tsx, loading.tsx
     dashboard/page.tsx
-    jurnal/
-      page.tsx                   riwayat/monitoring
-      isi/[scheduleId]/page.tsx  form jurnal (query: ?date=)
-      [id]/page.tsx              detail
-      actions.ts
-    nilai/
-      page.tsx                   daftar kelas-mapel + progres
-      [classId]/[subjectId]/page.tsx  asesmen + rekap + finalisasi
-      [classId]/[subjectId]/export/route.ts  unduh nilai akhir .xlsx
-      asesmen/[assessmentId]/page.tsx grid input nilai
-      skema/page.tsx             skema bobot per semester + mapel
-      kategori/page.tsx          kategori asesmen
-      actions.ts
-    jadwal/
-      page.tsx                   kalender + kelola jadwal
-      actions.ts
-      jam/page.tsx               hari aktif + susunan jam per hari
-      jam/actions.ts
-      generate/page.tsx          readiness, pratinjau, commit/cancel generator
-      generate/actions.ts
-    kurikulum/page.tsx           JP mapel per kelas + pembagian guru
-    kurikulum/actions.ts
-    kurikulum/template/route.ts  unduh template import kurikulum .xlsx
-    kalender-akademik/page.tsx   event libur/ujian/kegiatan
-    kalender-akademik/actions.ts
-    rekap/absensi/page.tsx
-    rekap/absensi/export/route.ts
-    admin/
-      tahun-ajaran/page.tsx
-      tahun-ajaran/actions.ts
-      jurusan/page.tsx
-      jurusan/actions.ts
-      kelas/page.tsx
-      kelas/actions.ts
-      mapel/page.tsx
-      mapel/actions.ts
-      guru/page.tsx
-      guru/actions.ts
-      siswa/page.tsx
-      siswa/actions.ts
-      siswa/template/route.ts   unduh template import .xlsx
-      enrollment/page.tsx
-      enrollment/actions.ts
-    guru-mapel/page.tsx
-    guru-mapel/actions.ts
-    promosi/page.tsx
-    promosi/actions.ts
-    audit/page.tsx
+    jurnal/{page.tsx, actions.ts}, jurnal/isi/[scheduleId]/page.tsx, jurnal/[id]/page.tsx
+    nilai/{page.tsx, actions.ts, skema/page.tsx, kategori/page.tsx, rekap/page.tsx}
+      nilai/[classId]/[subjectId]/{page.tsx, export/route.ts}
+      nilai/asesmen/[assessmentId]/page.tsx; nilai/rekap/export/route.ts
+    jadwal/{page.tsx, actions.ts, export/route.ts, jam/{page.tsx, actions.ts}, generate/{page.tsx, actions.ts}}
+    kurikulum/{page.tsx, actions.ts, template/route.ts}
+    kalender-akademik/{page.tsx, actions.ts}
+    rekap/absensi/{page.tsx, export/route.ts}
+    admin/{tahun-ajaran,jurusan,kelas,mapel,guru,siswa,enrollment}/{page.tsx, actions.ts}
+      admin/siswa/{template/route.ts, export/route.ts}; admin/guru/export/route.ts
+    guru-mapel/{page.tsx, actions.ts}; promosi/{page.tsx, actions.ts}
+    audit/{page.tsx, actions.ts}; akun/password/{page.tsx, actions.ts}
   api/auth/[...nextauth]/route.ts
-
 components/
-  ui/                            primitives (button, input, badge, ...)
-  domain/                        komponen domain (app-shell, logo, schedule-card, teaching-calendar, attendance-form, assessment-fields, bulk-enrollment-form, enrollment-table)
-
-public/
-  brand/                         sumber SVG logo (app icon, mark, mark mono, lockup horizontal)
-  icons/                         ikon PWA 192/512 + maskable 512 (turunan SVG)
-
+  ui/          primitives: button, input/form, badge, card, table, table-empty-row, alert, stat-card,
+               action-form, confirm-submit, submit-button, navigation-submit-button, toast,
+               flash-toast, modal, modal-form, filter-bar, search-field, sortable-head, sort-links,
+               pagination, list-query-hidden, hidden-params, help-popover, empty-state, page-header,
+               form-state
+  domain/      app-shell, logo, schedule-card, teaching-calendar, schedule-editor-workspace,
+               schedule-draft-preview, selected-patterns-analysis, attendance-form, assessment-fields,
+               monitoring-unfilled-list, grade-recap-table, unlock-grades-form, promotion-commit-form,
+               bulk-enrollment-form, enrollment-table, student-table, bulk-class-subjects-form, calendar-scope
 db/
-  schema/                        definisi tabel Drizzle per domain
-    curriculum.ts                class_subjects, teaching_assignments
-    grading.ts                   kategori, skema, asesmen, nilai, final grades
-  index.ts                       export schema + tipe
-  seed.ts                        seed data pilot
-
+  schema/{enums,auth,academic,curriculum,scheduling,grading,audit,index}.ts
+  seed.ts, seed-data/*
+public/ brand/ (SVG sumber logo), icons/ (PWA 192/512/maskable)
 lib/
-  auth.ts                        konfigurasi NextAuth
-  dal.ts                         getCurrentUser, requirePagePermission, assertPermission
-  permissions.ts                 matrix permission + helper
-  db.ts                          koneksi HTTP + Pool
-  date.ts                        timezone Asia/Jakarta, format tanggal
-  utils.ts                       cn(), format helper
-  pagination.ts                  parse page/perPage/sort + metadata + URL builder
-  grading/calculate.ts           rumus nilai formatif/sumatif/absensi/final (murni)
-  schedule-generator/engine.ts   orkestrasi generator: heuristik greedy/restart/repair, fallback CP-SAT, status solver
-  schedule-generator/cp-sat.ts   model CP-SAT (WASM) dengan hard constraint tiap slot kelas terisi (server-only via dynamic import)
-  schedule-generator/types.ts    tipe input/output generator + status solver
-  excel/students.ts              template + parsing Excel import siswa (server-only)
-  excel/curriculum.ts            template + parsing Excel import kurikulum kelas (server-only)
-  excel/attendance-recap.ts      builder workbook laporan analitik rekap absensi (server-only)
-  excel/final-grades.ts          builder workbook daftar nilai akhir rapor dari snapshot (server-only)
-  validators/                    schema Zod per domain (curriculum, schedule-generation, calendar, grading)
-  audit.ts                       helper pencatatan audit
-
-data-access/                    query + aturan bisnis + otorisasi
-  master.ts
-  schedules.ts
-  time-slots.ts                  susunan jam per hari, istirahat, sholat
-  semester-days.ts               hari aktif per semester
-  curriculum.ts                  JP mapel per kelas + pembagian guru
-  grading.ts                     kategori, skema, asesmen, nilai, absensi, finalisasi/lock
-  schedule-generation.ts         readiness, draft run, commit/cancel/hapus generator
-  calendar.ts                    event kalender libur/ujian + lookup tanggal
-  journals.ts
-  promotions.ts
-  account.ts                     ubah password akun sendiri
-  audit.ts
-
-scripts/
-  load-env.ts                    memuat .env.local/.env untuk drizzle-kit & seed
+  auth.ts, dal.ts, permissions.ts, db.ts, date.ts, utils.ts, status.ts, errors.ts, redirect.ts,
+  pagination.ts, audit.ts, default-time-slots.ts
+  validators/{auth,master,curriculum,schedule,schedule-generation,calendar,grading,audit,common}.ts
+  grading/calculate.ts
+  schedule-generator/{engine,cp-sat,patterns,types}.ts
+  excel/{students,curriculum,master,attendance-recap,final-grades,final-grades-matrix,schedule-timetable}.ts
+data-access/
+  master.ts, schedules.ts, schedule-editor.ts, time-slots.ts, semester-days.ts, session-patterns.ts,
+  curriculum.ts, schedule-generation.ts, calendar.ts, journals.ts, grading.ts, promotions.ts,
+  account.ts, audit.ts
+scripts/load-env.ts; types/next-auth.d.ts; drizzle/*.sql
 ```
 
-**Aturan import:**
-- `data-access/*` tidak boleh diimpor komponen client.
-- `components/ui/*` dan `components/domain/*` presentasional; data diberikan via props.
-- Server action memanggil data-access setelah `assertPermission()`.
-- Jangan akses `getDb()` langsung dari komponen/page; gunakan data-access.
-
----
-
-## 3. Lapisan Aplikasi
+### Lapisan Aplikasi
 
 ```text
-Page / Server Component
-        │
-        ▼
-data-access/*  ← otorisasi resource + query Drizzle
-        │
-        ▼
-lib/db.ts (HTTP / Pool)
-        │
-        ▼
-Neon PostgreSQL
+Page/Server Component → data-access/* (otorisasi resource + query Drizzle) → lib/db.ts (HTTP/Pool) → Neon
+Client form → Server Action ('use server'): 1) auth+permission → 2) Zod → 3) data-access/transaksi → redirect/revalidate/state
 ```
-
-```text
-Client form
-   │ submit
-   ▼
-Server Action ('use server')
-   │ 1. auth + permission
-   │ 2. zod validate
-   │ 3. data-access transaction
-   ▼
-redirect / revalidate / return state
-```
-
-### Tanggung jawab
 
 | Layer | Boleh | Tidak boleh |
 |---|---|---|
 | `app/**/page.tsx` | fetch via data-access, render, redirect | query DB langsung, mutasi |
-| `components` | presentasi, state UI | import `db`, import data-access |
+| `components` | presentasi, state UI | import `db`, import `data-access` |
 | `app/**/actions.ts` | auth, validasi, panggil data-access, redirect | query SQL kompleks |
-| `data-access` | query, aturan bisnis, transaksi | `redirect`, membaca cookie secara implisit untuk UI |
+| `data-access` | query, aturan bisnis, transaksi, cek kepemilikan | `redirect`, membaca cookie implisit untuk UI |
 | `lib` | utilitas lintas domain | aturan bisnis spesifik halaman |
 
----
+**Aturan import:** `data-access/*` tidak boleh diimpor komponen client; `components/ui/*` & `domain/*` presentasional (data via props); Server Action memanggil data-access setelah `assertPermission()`; jangan akses `getDb()` langsung dari komponen/page.
 
-## 4. Auth dan Session
+## 3. Auth dan Session
 
-### Konfigurasi
+- `lib/auth.ts`: Credentials provider. `authorize()`: 1) validasi Zod `loginSchema`; 2) cari user aktif & belum soft-deleted; 3) `bcrypt.compare`; 4) ambil roles dari `user_roles`; 5) return `{ id, email, name, roles }`.
+- `session.strategy = "jwt"`, `maxAge = 7 hari`; callback `jwt` menyalin `id`+`roles` ke token; callback `session` menyalin ke `session.user`; `pages.signIn = "/login"`.
+- `types/next-auth.d.ts` menambahkan `roles: Role[]` pada `Session["user"]` dan `JWT`.
+- Login action: `loginSchema.safeParse` → `signIn('credentials', {...parsed.data, redirectTo: '/dashboard'})`; tangkap `AuthError` → pesan `Email atau password salah.`; **redirect internal Auth.js yang sukses jangan ditangkap sebagai error biasa**.
+- Logout: `signOut({ redirectTo: '/login' })`.
+- `lib/dal.ts`:
+  - `getCurrentUser = cache(async () => { const session = await auth(); if (!session?.user) redirect('/login'); return session.user })`.
+  - `assertPermission(permission)` memanggil `getCurrentUser()`, cek `hasPermission(user.roles, permission)`, throw `ForbiddenError`; return user.
+  - `requirePagePermission(permission)` untuk halaman; `assertScopeReadable` untuk scope nilai.
+  - `cache()` hanya mendeduplikasi dalam satu render pass; Server Action tetap cek setiap kali.
+- `app/(app)/layout.tsx` memanggil `getCurrentUser()` membungkus konten dinamis; halaman tetap wajib `requirePagePermission` untuk akses data spesifik.
 
-`lib/auth.ts`:
+## 4. RBAC
 
-- Credentials provider.
-- `authorize()`:
-  1. validasi Zod `loginSchema`;
-  2. cari user aktif & belum soft-deleted;
-  3. `bcrypt.compare`;
-  4. ambil roles dari `user_roles`;
-  5. return `{ id, email, name, roles }`.
-- `session.strategy = "jwt"`, `maxAge = 7 hari`.
-- Callback `jwt` menyalin `id` dan `roles` ke token.
-- Callback `session` menyalin ke `session.user`.
-- `pages.signIn = "/login"`.
+- Matrix & aturan ownership kanonik: `docs/prd.md` §2. `lib/permissions.ts` memuat `PERMISSIONS`, `ROLE_PERMISSIONS`, `hasRole`, `hasAnyRole`, `hasPermission`, `isAdmin`, `isWaka`, `isGuru`; `requireRole(user, role)`.
+- Permission tambahan: `manage:kurikulum` (ADMIN+WAKA) untuk JP mapel/pembagian guru/pola sesi; `manage:kalender_akademik` (ADMIN+WAKA) untuk event; generator memakai `manage:jadwal`; `delete:audit_log` khusus ADMIN (hapus audit single/filter/purge).
+- Penilaian: `read:nilai_own`, `manage:nilai_own`, `read:rapor` semua role (akses dibatasi kepemilikan); `read:nilai_all`, `manage:assessment_categories`, `manage:grading_scheme`, `finalize:nilai` Admin+Waka; Admin kelola semua kelas-mapel; Waka baca semua + finalisasi, input nilai ikut jadwal diajar; unlock hanya Admin.
+- Implementasikan aturan ownership di data-access, bukan hanya menyembunyikan tombol.
 
-### Tipe
-
-`types/next-auth.d.ts` menambahkan `roles: Role[]` pada `Session["user"]` dan `JWT`.
-
-### Login action
-
-```ts
-'use server'
-export async function login(_state: LoginState, formData: FormData) {
-  const parsed = loginSchema.safeParse({ ... })
-  if (!parsed.success) return { fieldErrors: ... }
-  try {
-    await signIn('credentials', { ...parsed.data, redirectTo: '/dashboard' })
-  } catch (error) {
-    if (error instanceof AuthError) return { message: 'Email atau password salah.' }
-    throw error
-  }
-}
-```
-
-`signIn` yang berhasil akan melempar redirect internal Auth.js — jangan menangkapnya sebagai error biasa.
-
-### Logout
-
-Server action `signOut({ redirectTo: '/login' })`.
-
-### Proteksi
-
-`lib/dal.ts`:
+## 5. Pola Server Action
 
 ```ts
-export const getCurrentUser = cache(async () => {
-  const session = await auth()
-  if (!session?.user) redirect('/login')
-  return session.user
-})
-
-export async function assertPermission(permission: Permission) {
-  const user = await getCurrentUser()
-  if (!hasPermission(user.roles, permission)) throw new ForbiddenError()
-  return user
-}
-```
-
-> `cache()` hanya mendeduplikasi dalam satu render pass. Server action tetap menjalankan pengecekan setiap kali.
-
-`app/(app)/layout.tsx` memanggil `getCurrentUser()` setelah membungkus konten dinamis. Halaman tetap wajib memakai `requirePagePermission` untuk akses data spesifik.
-
----
-
-## 5. RBAC
-
-`lib/permissions.ts` memuat matrix statis:
-
-```ts
-const ROLE_PERMISSIONS: Record<Role, Permission[]>
-export function hasPermission(roles: Role[], permission: Permission): boolean
-export function requireRole(user, role): void
-```
-
-Permission tambahan: `manage:kurikulum` (ADMIN + WAKA_KURIKULUM) untuk JP mapel per kelas dan pembagian guru; `manage:kalender_akademik` (ADMIN + WAKA_KURIKULUM) untuk event libur/ujian; generator memakai `manage:jadwal`.
-
-Permission penilaian:
-- `read:nilai_own`, `manage:nilai_own`, `read:rapor` — semua role; akses data dibatasi kepemilikan.
-- `read:nilai_all`, `manage:assessment_categories`, `manage:grading_scheme`, `finalize:nilai` — Admin + Waka.
-- Admin dapat mengelola semua kelas-mapel; Waka dapat membaca semua dan memfinalisasi, tetapi input nilai tetap mengikuti jadwal yang diajar.
-- Unlock nilai hanya Admin.
-
-Aturan tambahan yang **tidak** bisa diwakili matrix:
-- Guru hanya boleh membuat jurnal untuk `schedule.teacher_id === user.id`.
-- Guru hanya boleh mengedit jurnal miliknya (Admin boleh semua).
-- Guru hanya melihat rekap kelas/mapel yang diajar.
-- Hanya Admin commit/cancel promosi.
-- Waka melihat audit read-only.
-- Guru hanya mengelola asesmen/nilai untuk `class + subject + semester` yang ada di `schedules` miliknya; wali kelas dapat membaca nilai kelasnya via `classes.homeroom_teacher_id`.
-- Perubahan asesmen/nilai ditolak jika `final_grades` untuk scope sudah `FINAL`/`LOCKED`.
-- Finalisasi diblokir sampai semua komponen berbobot lengkap.
-- Unduhan nilai akhir memakai `read:nilai_own` + `assertScopeReadable` (guru pengampu, wali kelas, Admin, Waka) dan hanya menerima snapshot `FINAL`/`LOCKED`; route mengembalikan `409` jika belum difinalisasi.
-- Kategori asesmen wajib bermode; asesmen hanya boleh memakai kategori dengan mode yang sama. Filter UI bukan pengganti validasi server.
-
-Implementasikan aturan ini di data-access, bukan hanya menyembunyikan tombol.
-
----
-
-## 6. Pola Server Action
-
-Setiap action mengikuti urutan:
-
-```ts
-'use server'
-
+"use server";
 export async function doSomething(prevState: State, formData: FormData) {
-  // 1. auth + permission
-  const user = await assertPermission('manage:jadwal')
-
-  // 2. parse & validasi
-  const parsed = schema.safeParse(Object.fromEntries(formData))
-  if (!parsed.success) return { status: 'error', fieldErrors: parsed.error.flatten().fieldErrors }
-
-  // 3. mutasi (data-access, transaksi bila multi-tabel)
+  const user = await assertPermission("manage:jadwal");
+  const parsed = schema.safeParse(Object.fromEntries(formData));
+  if (!parsed.success) return { status: "error", fieldErrors: parsed.error.flatten().fieldErrors };
   try {
-    const result = await dataAccessFunction(parsed.data, user)
-    // 4. audit bila aksi kritis
-    await writeAudit(...)
+    const result = await dataAccessFunction(parsed.data, user);
+    await writeAudit(...); // bila aksi kritis, dalam transaksi yang sama
   } catch (error) {
-    return { status: 'error', message: toUserMessage(error) }
+    return { status: "error", message: toUserMessage(error) };
   }
-
-  // 5. revalidate / redirect
-  revalidatePath('/jadwal')
-  redirect('/jadwal')
+  revalidatePath("/jadwal");
+  redirect("/jadwal");
 }
 ```
 
-Ketentuan:
-- Jangan pernah mempercayai `id`/`teacher_id` dari client untuk kepemilikan; ambil dari session atau baca ulang resource.
-- Kembalikan pesan yang aman (tidak membocorkan detail DB).
-- Gunakan `redirect()` setelah `revalidatePath()`.
-- Server Actions dieksekusi berurutan per client; jangan mengandalkan `Promise.all` di client.
-- Untuk transaksi, gunakan `getDbPool()` dan `db.transaction()`.
-
-### Import file
-
-- Parsing file dilakukan di `lib/excel/*` dengan direktif `server-only`, bukan di komponen atau action.
-- Batasi tipe file, ukuran, dan jumlah baris sebelum parsing.
-- Validasi seluruh baris terlebih dahulu; jika ada baris error, batalkan import sebelum memanggil data-access.
-- Import siswa dapat sekaligus membuat enrollment bila kolom Kelas diisi; nama kelas divalidasi terhadap kelas pada tahun ajaran terpilih.
-- Import kurikulum mencocokkan nama kelas pada tahun ajaran terpilih dan kode mapel aktif; mapel baru tidak dibuat otomatis. Baris duplikat kelas+mapel dijumlahkan JP-nya, lalu insert/update `class_subjects` dan audit dijalankan dalam satu transaksi.
-- Insert siswa, insert/reactivate enrollment, dan audit dijalankan dalam satu transaksi `getDbPool()`.
-- Unduh template memakai route handler terpisah dan tetap memeriksa permission.
-
-### Nonaktif dan Hapus
-
-- **Nonaktifkan** = set `is_active = false`; jangan set `deleted_at`. Data tetap bisa diaktifkan kembali dan muncul pada filter Nonaktif.
-- **Hapus** = hard delete dengan guard relasi. Jika relasi ditemukan, lempar `ConflictError` dengan saran Nonaktifkan.
-- Jangan pernah menambah hard delete untuk jurnal, absensi, atau nilai final.
-- Semua aksi aktivasi/nonaktivasi/hapus menulis audit (`*.activate`, `*.deactivate`, `*.delete`) dalam transaksi yang sama.
-- Pola implementasi ada di `data-access/master.ts` (master) dan `data-access/grading.ts` (kategori/skema nilai).
-
-### Format state
-
+- Jangan percaya `id`/`teacher_id` dari client untuk kepemilikan; ambil dari session atau baca ulang resource.
+- Pesan error aman (jangan bocorkan detail DB); `redirect()` setelah `revalidatePath()`; Server Actions dieksekusi berurutan per client (jangan andalkan `Promise.all` client); transaksi `getDbPool()` + `db.transaction()`.
+- Format state:
 ```ts
 export type ActionState = {
-  status?: 'idle' | 'success' | 'error'
-  message?: string
-  fieldErrors?: Record<string, string[] | undefined>
-}
+  status?: "idle" | "success" | "error";
+  message?: string;
+  fieldErrors?: Record<string, string[] | undefined>;
+};
 ```
 
----
+### Import File
+- Parsing di `lib/excel/*` dengan direktif `server-only`, bukan di komponen/action.
+- Batasi tipe file, ukuran, dan jumlah baris sebelum parsing (siswa: 5 MB/5000 baris; kurikulum: 5 MB/2000 baris).
+- Validasi seluruh baris dulu; jika ada baris error, batalkan import sebelum data-access.
+- Import siswa: kolom Kelas opsional → enrollment pada tahun ajaran terpilih; insert siswa + insert/reactivate enrollment + audit satu transaksi `getDbPool()`.
+- Import kurikulum: cocokkan nama kelas tahun terpilih + kode mapel aktif (tidak membuat mapel baru); duplikat kelas+mapel dijumlahkan; insert/update `class_subjects` + proteksi JP guru + audit satu transaksi.
+- Unduh template memakai route handler terpisah + cek permission.
 
-## 7. Database
+### Nonaktif dan Hapus
+Aturan lengkap, guard relasi, dan audit: `docs/database-concept.md` §9. Ringkas: Nonaktifkan = `is_active=false` (bukan `deleted_at`); Hapus = hard delete dengan guard relasi (`ConflictError` + saran Nonaktifkan); jurnal/absensi/nilai final tanpa hard delete; audit dalam transaksi sama.
 
-`lib/db.ts` menyediakan:
+## 6. Database, Transaksi, Tanggal
 
-- `getDb()` — Drizzle + `neon-http`, lazy init.
-- `getDbPool()` — Drizzle + `neon-serverless` Pool, lazy init; dipakai untuk transaksi.
-- `neonConfig.webSocketConstructor = ws` untuk runtime Node.
+- `lib/db.ts`: `getDb()` = Drizzle + `neon-http` lazy init; `getDbPool()` = Drizzle + `neon-serverless` Pool lazy init untuk transaksi; `neonConfig.webSocketConstructor = ws` untuk runtime Node.
+- Lazy init penting agar `next build` tidak butuh `DATABASE_URL` saat modul diimpor; **jangan membuat koneksi di top-level module**.
+- Semua schema diekspor dari `db/index.ts` agar `drizzle(client, { schema })` dan query relasional tersedia.
+- Transaksi: `const db = getDbPool(); await db.transaction(async (tx) => { ... })`.
+- Tanggal: kolom `date` = string `YYYY-MM-DD`; “hari ini” dihitung di `Asia/Jakarta` (`lib/date.ts`); `day_of_week` 1=Senin..7=Minggu; format tampilan `Senin, 26 Okt 2026` (`Intl.DateTimeFormat('id-ID')`).
+- Performa/kuota Neon: daftar besar wajib pagination server-side; guardrail kapasitas di `docs/ARCHIVE.md`.
 
-Lazy init penting agar `next build` tidak membutuhkan `DATABASE_URL` saat modul diimpor. Jangan membuat koneksi di top-level module.
+## 7. Validasi
 
-Semua schema diekspor dari `db/index.ts` supaya `drizzle(client, { schema })` dan query relasional tersedia.
+- Semua schema Zod di `lib/validators/`; schema sama dipakai tipe `z.infer` dan validasi server action.
+- Input `FormData` selalu string → `z.coerce.number()` untuk angka, `z.enum()` untuk status.
+- Validasi bisnis (bentrok jadwal, duplikat jurnal, tahun aktif, kepemilikan) di data-access, bukan Zod.
 
-### Transaksi
+## 8. Error Handling
 
-```ts
-const db = getDbPool()
-await db.transaction(async (tx) => {
-  const [journal] = await tx.insert(journals).values(...).returning()
-  if (attendance.length) await tx.insert(attendanceRecords).values(...)
-})
-```
+- `ForbiddenError`/`NotFoundError`/`ConflictError`/`ValidationError` di `lib/errors.ts`.
+- Page dapat menangkap error dan menampilkan alert, atau `notFound()`.
+- Server action menangkap error domain → `ActionState`; error tak terduga boleh dilempar agar terlihat di log.
+- Jangan tampilkan stack trace/pesan SQL ke pengguna; pesan UI berbahasa Indonesia.
 
-### Tanggal dan waktu
+## 9. Audit (KANONIK action list)
 
-- Kolom `date`: string `YYYY-MM-DD`.
-- “Hari ini” dihitung dengan `Asia/Jakarta` di `lib/date.ts`.
-- `day_of_week`: 1 = Senin … 7 = Minggu.
-- Format tampilan: `Senin, 26 Okt 2026` (`Intl.DateTimeFormat('id-ID')`).
+`lib/audit.ts`: `writeAudit(tx, { actorId, action, entityType, entityId, payload })`. Ditulis dalam transaksi yang sama dengan mutasi.
 
----
+- **Jadwal/jam:** `schedule.create`, `schedule.update`, `schedule.delete`, `schedule.delete_all`, `schedule.copy`, `time_slot.create`, `time_slot.update`, `time_slot.delete`, `time_slot.seed_default`, `time_slot.copy_day`, `semester_days.update`.
+- **Kurikulum:** `class_subject.create`, `class_subject.create_bulk`, `class_subject.update`, `class_subject.delete`, `class_subject.import`, `session_pattern.create`, `session_pattern.update`, `session_pattern.delete`.
+- **Generator:** `schedule.run.create`, `schedule.run.commit`, `schedule.run.cancel`, `schedule.run.delete`, `schedule.run.failed`.
+- **Kalender/promosi:** `calendar_event.create`, `calendar_event.update`, `calendar_event.delete`, `promotion.commit`, `promotion.cancel`.
+- **Akademik/master:** `academic_year.activate`, `academic_year.delete`, `semester.activate`, `semester.delete`, `department.activate`, `department.deactivate`, `department.delete`, `class.activate`, `class.deactivate`, `class.delete`, `subject.activate`, `subject.deactivate`, `subject.delete`, `teacher.delete`, `teacher.reset_password`, `student.delete`, `student.bulk_status`, `student.import`, `enrollment.delete`.
+- **Penilaian:** `assessment_category.create`, `assessment_category.update`, `assessment_category.delete`, `assessment_category.activate`, `assessment_category.deactivate`, `grading_scheme.upsert`, `grading_scheme.delete`, `assessment.create`, `assessment.update`, `assessment.delete`, `grade_entries.save`, `nilai.finalize`, `nilai.lock`, `nilai.unlock`.
+- **Lainnya:** `journal.create`, `journal.update`, `change_password`, `audit.delete`, `audit.purge`.
 
-## 8. Validasi
+## 10. UI System
 
-- Semua schema Zod di `lib/validators/`.
-- Schema yang sama dipakai untuk tipe `z.infer` dan validasi server action.
-- Input `FormData` selalu berupa string; gunakan `z.coerce.number()` untuk angka dan `z.enum()` untuk status.
-- Validasi bisnis (bentrok jadwal, duplikat jurnal, tahun aktif) ada di data-access, bukan Zod.
+- `components/ui/*` primitives lokal (tanpa Radix v1); `components/domain/*` komponen domain. Katalog: `docs/ui-ux-concept.md`; spesifikasi visual: `docs/panduan_redesain_ui_ux_sijar.md`.
+- Typography: Plus Jakarta Sans via `next/font/google` (`--font-jakarta-sans` di `app/layout.tsx`/`app/globals.css`) + Geist Mono; `tabular-nums` di `TableCell`, `Badge`, `StatCard`, input numerik, jam/JP/nilai.
+- Palet semantik status dipusatkan di `components/ui/badge.tsx` (variants `success/warning/danger/info/neutral/primary/violet/blue/purple/pending/done/holiday`) + `lib/status.ts` (HADIR emerald, SAKIT sky, IZIN amber, ALPA rose, DISPENSASI violet). Button `danger` memakai rose-600.
+- `AppShell` role-adaptive: semua role memakai bottom nav 5 kolom (`<lg`: 4 tab pintasan + `Menu`) yang membuka drawer full-menu identik dengan menu desktop sesuai role/permission (Esc/backdrop menutup drawer; body scroll terkunci). Desktop (`lg+`): guru murni (`roles` semua `GURU`) memakai sidebar ramping `w-60`; Admin/Waka/multi-role memakai sidebar collapsible `w-60`/`w-20` dengan section heading Operasional/Akademik/Penilaian/Master & Sistem. `AttendanceForm` menerima `hasBottomNav` agar sticky action bar (`bottom-16 lg:bottom-0`) tidak tertutup bottom nav.
+- Kepadatan tabel: `Table` `text-sm`, `TableCell` `px-3 py-2 tabular-nums`, `TableHead` `px-3 py-2.5`; kontrol form `min-h-11 text-base sm:text-sm`; `Modal` tetap trap fokus + Esc.
+- Logo `LogoMark`/`Logo` dari `components/domain/logo.tsx` (SVG inline, gradien indigo brand); jangan ganti ikon Lucide. Aset merek dari `public/brand/`; PNG/ICO turunan, regenerasi di luar build (mis. `sharp`).
+- `cn()` dari `lib/utils.ts`.
+- Semua form memakai `Field`/`Input`/`Select` (label, error, `aria-describedby`); tombol submit `SubmitButton` (`useFormStatus`); aksi berisiko memakai `ConfirmSubmit`/`Modal` (unlock nilai memakai `UnlockGradesForm`, commit promosi memakai `CommitPromotionForm`).
+- Daftar data: query string (`q`, filter, `sort`, `dir`, `page`, `perPage`) → data-access `list*Paged` → `FilterBar` + `SortableHead`/`SortLinks` + `Pagination`; parser/builder di `lib/pagination.ts`.
+- Data-access list wajib `limit`/`offset` dan mengembalikan `{ rows, total, page, perPage, totalPages, from, to }`; jangan ambil seluruh tabel lalu potong di halaman.
+- Jangan tambah dependency UI baru tanpa memperbarui dokumen ini.
 
----
-
-## 9. Error Handling
-
-- `ForbiddenError`/`NotFoundError`/`ConflictError` di `lib/errors.ts`.
-- Page dapat menangkap error dan menampilkan alert, atau memakai `notFound()`.
-- Server action menangkap error domain dan mengembalikan `ActionState`; error tak terduga boleh dilempar agar terlihat di log.
-- Jangan menampilkan stack trace atau pesan SQL ke pengguna.
-- Pesan UI berbahasa Indonesia.
-
----
-
-## 10. Audit
-
-`lib/audit.ts` menyediakan `writeAudit(tx, { actorId, action, entityType, entityId, payload })`.
-
-Aksi minimal yang dicatat:
-- `schedule.create`, `schedule.update`, `schedule.delete`
-- `time_slot.create`, `time_slot.update`, `time_slot.delete`, `time_slot.seed_default`, `time_slot.copy_day`
-- `semester_days.update`
-- `class_subject.create`, `class_subject.update`, `class_subject.delete`, `teaching_assignment.set`
-- `schedule.run.commit`, `schedule.run.cancel`
-- `calendar_event.create`, `calendar_event.update`, `calendar_event.delete`
-- `promotion.commit`, `promotion.cancel`
-- `academic_year.activate`
-- `assessment_category.create`, `assessment_category.update`, `assessment_category.delete`
-- `grading_scheme.upsert`
-- `assessment.create`, `assessment.update`, `assessment.delete`
-- `grade_entries.save`
-- `nilai.finalize`, `nilai.lock`, `nilai.unlock`
-- `academic_year.delete`, `semester.delete`, `department.*`, `class.*`, `subject.*`, `teacher.delete`, `student.delete`, `enrollment.delete`
-- `assessment_category.activate/deactivate/delete`, `grading_scheme.delete`
-
-Audit ditulis dalam transaksi yang sama dengan mutasi agar konsisten.
-
----
-
-## 11. UI System
-
-- `components/ui/*` adalah primitives lokal. Tidak memakai Radix pada v1.
-- Logo memakai `LogoMark`/`Logo` dari `components/domain/logo.tsx` (SVG inline, gradien indigo brand). Jangan mengganti dengan ikon Lucide.
-- Aset merek bersumber dari SVG di `public/brand/`; PNG/ICO di `app/` dan `public/icons/` adalah turunan. Regenerasi aset dilakukan di luar build (mis. dengan `sharp`) agar tidak menambah dependency runtime.
-- Gunakan `cn()` dari `lib/utils.ts` untuk merge class.
-- Warna status dipusatkan di `components/ui/badge.tsx` dan helper `lib/status.ts`.
-- Semua form memakai `Field`/`Input`/`Select` yang sudah menyediakan label, error, dan `aria-describedby`.
-- Tombol submit memakai `SubmitButton` (`useFormStatus`).
-- Daftar data memakai pola yang sama: query string (`q`, filter, `sort`, `dir`, `page`, `perPage`) → data-access `list*Paged` → `FilterBar` + `SortableHead`/`SortLinks` + `Pagination`. Parser dan builder ada di `lib/pagination.ts`.
-- Data-access list wajib memakai `limit`/`offset` dan mengembalikan `{ rows, total, page, perPage, totalPages, from, to }`; jangan mengambil seluruh tabel lalu memotong di halaman.
-- Jangan menambahkan dependency UI baru tanpa memperbarui dokumen ini.
-
----
-
-## 12. Environment Variables
+## 11. Environment Variables
 
 `.env.example`:
-
 ```env
-DATABASE_URL=postgresql://user:password@host/db?sslmode=require
-AUTH_SECRET=generate-with-openssl-rand-base64-32
+DATABASE_URL=postgresql://user:password@host.neon.tech/neondb?sslmode=require
+AUTH_SECRET=replace-with-openssl-rand-base64-32
 AUTH_TRUST_HOST=true
 SEED_ADMIN_EMAIL=admin@sekolah.sch.id
 SEED_ADMIN_PASSWORD=Admin123!
 ```
+- `DATABASE_URL` Neon pooled connection string; `AUTH_SECRET` wajib (`openssl rand -base64 32`); `AUTH_TRUST_HOST` untuk dev/self-host; seed opsional email/password admin awal.
+- Next.js memuat `.env.local` otomatis; `db:seed` dan `drizzle.config.ts` memuat `.env.local`/`.env` via `scripts/load-env.ts`. **Jangan commit `.env`.**
 
-- `DATABASE_URL` — Neon pooled connection string.
-- `AUTH_SECRET` — wajib; `openssl rand -base64 32`.
-- `AUTH_TRUST_HOST` — untuk dev/self-host.
-- Seed opsional: email/password admin awal.
+## 12. Scripts, Verifikasi, Deployment
 
-Next.js memuat `.env.local` otomatis. Script `db:seed` dan `drizzle.config.ts` memuat `.env.local`/`.env` melalui `scripts/load-env.ts` agar tetap bekerja di luar runtime Next.
+- Scripts: `dev`, `build`, `start`, `lint` (`eslint`), `typecheck` (`tsc --noEmit`), `db:generate`, `db:migrate`, `db:push`, `db:seed` (`tsx db/seed.ts`), `db:studio`, `docs:check` (`tsx scripts/check-docs.ts`).
+- Wajib sebelum selesai: `npm run typecheck`, `npm run lint`, `npm run build`, `npm run docs:check`. Build memakai `DATABASE_URL` dummy bila perlu (dashboard dynamic, tidak query saat build). Jangan tambah unit test framework tanpa kebutuhan; prioritaskan tipe, lint, alur manual.
+- `docs:check` = guard sinkronisasi struktural (file wajib, tautan, permission vs PRD, enum/tabel vs database-concept, route vs architecture, audit action vs architecture). Perubahan makna/perilaku tetap wajib update dokumen manual.
+- Deploy Vercel: env `DATABASE_URL`, `AUTH_SECRET`, `AUTH_TRUST_HOST=true`; migration sebelum deploy (`npm run db:migrate`); Neon pooled connection, pantau CU-hours; Vercel Hobby non-komersial; region Singapore (`sin1`).
+- Generator CP-SAT berjalan di Node runtime (WASM): aktifkan **Fluid compute** (Hobby maks 300 detik, 2 GB/1 vCPU); UI membatasi `timeLimitSeconds` (default 20); function hanya membawa WASM CP-SAT (~18 MB) via `outputFileTracingExcludes`.
 
-Jangan commit `.env`.
+## 13. Route & Akses (KANONIK)
 
----
+| Route | Akses |
+|---|---|
+| `/login` | publik |
+| `/dashboard`, `/akun/password` | semua user login |
+| `/jadwal` | semua (guru: jadwal sendiri; Admin/Waka: kelola semua) |
+| `/jadwal/jam`, `/jadwal/generate` | Admin, Waka (`manage:jadwal`) |
+| `/jadwal/export` | route handler Excel jadwal pelajaran (`.xlsx`, `manage:jadwal`) |
+| `/kurikulum`, `/kurikulum/template` | Admin, Waka (`manage:kurikulum`) |
+| `/kalender-akademik` | Admin, Waka (`manage:kalender_akademik`) |
+| `/jurnal` | semua (guru: milik sendiri) |
+| `/jurnal/isi/[scheduleId]` | guru pemilik atau Admin |
+| `/jurnal/[id]` | guru pemilik, Admin, Waka |
+| `/nilai` | semua (guru: kelas-mapel sendiri; Admin/Waka: semua) |
+| `/nilai/[classId]/[subjectId]` | guru pengampu, wali kelas, Admin, Waka |
+| `/nilai/[classId]/[subjectId]/export` | route handler Excel nilai akhir (`.xlsx`, hanya `FINAL`/`LOCKED`) |
+| `/nilai/asesmen/[assessmentId]` | guru pengampu, Admin (Waka read-only kecuali mengajar) |
+| `/nilai/rekap` | Admin/Waka semua kelas & wali kelas kelasnya (`read:rapor` + kepemilikan) |
+| `/nilai/rekap/export` | route handler Excel rekap nilai per kelas (`.xlsx`) |
+| `/nilai/skema` | Admin, Waka (`manage:grading_scheme`) |
+| `/nilai/kategori` | Admin, Waka (`manage:assessment_categories`) |
+| `/rekap/absensi` | semua (guru: kelas diajar) |
+| `/rekap/absensi/export` | route handler Excel (`.xlsx`) |
+| `/guru-mapel` | Admin, Waka |
+| `/promosi` | Admin (commit/cancel), Waka (pratinjau) |
+| `/audit` | Admin, Waka (read-only); hapus audit hanya Admin (`delete:audit_log`) |
+| `/admin/*` | Admin |
+| `/admin/siswa/export`, `/admin/guru/export` | route handler Excel sesuai filter (`.xlsx`, `manage:master_data`) |
+| `/admin/siswa/template`, `/kurikulum/template` | route handler template import `.xlsx` + cek permission |
 
-## 13. Scripts
-
-```json
-{
-  "dev": "next dev",
-  "build": "next build",
-  "start": "next start",
-  "lint": "eslint",
-  "typecheck": "tsc --noEmit",
-  "db:generate": "drizzle-kit generate",
-  "db:migrate": "drizzle-kit migrate",
-  "db:push": "drizzle-kit push",
-  "db:seed": "tsx db/seed.ts"
-}
-```
-
----
-
-## 14. Testing dan Verifikasi
-
-Wajib sebelum menyelesaikan task:
-
-```bash
-npm run typecheck
-npm run lint
-npm run build
-```
-
-Build memakai `DATABASE_URL` dummy bila perlu, karena halaman dashboard dynamic dan tidak melakukan query saat build. Jangan menambahkan unit test framework tanpa kebutuhan; prioritaskan verifikasi tipe, lint, dan alur manual.
-
----
-
-## 15. Deployment
-
-- Vercel: set env `DATABASE_URL`, `AUTH_SECRET`, `AUTH_TRUST_HOST=true`.
-- Jalankan migration sebelum deploy: `npm run db:migrate`.
-- Neon: gunakan pooled connection; pantau CU-hours.
-- Vercel Hobby hanya untuk non-komersial.
-- Region: Singapore (`sin1`) untuk latensi Indonesia.
-- Generator CP-SAT berjalan di Node runtime (WASM). Aktifkan **Fluid compute** (Hobby: maks 300 detik, 2 GB / 1 vCPU) agar solver punya waktu; UI membatasi `timeLimitSeconds` (default 20). Function hanya membawa WASM CP-SAT (~18 MB) berkat `outputFileTracingExcludes` di `next.config.ts`.
-
----
-
-## 16. Checklist Menambah Fitur
+## 14. Checklist Menambah Fitur
 
 1. Update `docs/prd.md` (dan dokumen terkait).
 2. Tambah/ubah schema Drizzle + migration.
@@ -562,8 +261,5 @@ Build memakai `DATABASE_URL` dummy bila perlu, karena halaman dashboard dynamic 
 5. Tambah server action dengan urutan standar.
 6. Tambah UI (Server Component + client hanya untuk interaksi).
 7. Tambah audit bila aksi kritis.
-8. Update `implementation-status.md`.
-9. Jalankan typecheck, lint, build.
-
-
-
+8. Update `docs/implementation-status.md` dan dokumen lain yang terdampak (PRD/UI/DB/README).
+9. Jalankan typecheck, lint, build, `npm run docs:check`.

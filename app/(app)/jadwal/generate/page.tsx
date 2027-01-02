@@ -14,7 +14,7 @@ import { ScheduleDraftPreview } from "@/components/domain/schedule-draft-preview
 import { SelectedPatternsAnalysis } from "@/components/domain/selected-patterns-analysis";
 import { Alert } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
-import { buttonVariants } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import {
   Card,
   CardContent,
@@ -47,6 +47,7 @@ import {
 } from "@/data-access/schedule-generation";
 import { DAY_NAMES, SCHEDULE_RUN_STATUS_LABELS } from "@/db/schema/enums";
 import { requirePagePermission } from "@/lib/dal";
+import { cn } from "@/lib/utils";
 import {
   cancelScheduleRunAction,
   commitScheduleRunAction,
@@ -103,6 +104,39 @@ export default async function GenerateSchedulePage({
   const returnTo = selectedSemester
     ? `/jadwal/generate?semesterId=${selectedSemester.id}`
     : "/jadwal/generate";
+  const firstError = readiness?.warnings.find(
+    (warning) => warning.level === "error",
+  );
+  const readinessHref = (warning: { code?: string; message: string }) => {
+    if (warning.code === "NO_SESSION_PATTERN") {
+      return selectedSemester
+        ? `/kurikulum?academicYearId=${selectedSemester.academicYearId}#pola-sesi`
+        : "/kurikulum";
+    }
+    if (
+      warning.code === "CLASS_NOT_FULL" ||
+      warning.message.toLowerCase().includes("kurikulum") ||
+      warning.message.toLowerCase().includes("jp")
+    ) {
+      return selectedSemester
+        ? `/kurikulum?academicYearId=${selectedSemester.academicYearId}`
+        : "/kurikulum";
+    }
+    return selectedSemester
+      ? `/jadwal/jam?semesterId=${selectedSemester.id}`
+      : "/jadwal/jam";
+  };
+  const readinessLinkLabel = (warning: { code?: string; message: string }) => {
+    if (warning.code === "NO_SESSION_PATTERN") return "Atur Pola Sesi Global";
+    if (
+      warning.code === "CLASS_NOT_FULL" ||
+      warning.message.toLowerCase().includes("kurikulum") ||
+      warning.message.toLowerCase().includes("jp")
+    ) {
+      return "Atur JP di Kurikulum Kelas";
+    }
+    return "Atur / salin jam pelajaran";
+  };
 
   return (
     <div className="space-y-6">
@@ -275,45 +309,57 @@ export default async function GenerateSchedulePage({
               </Card>
             ) : null}
 
-            {readiness.warnings.length > 0 ? (
-              <div className="space-y-2">
-                {readiness.warnings.map((warning, index) => (
-                  <Alert
-                    key={`${warning.level}-${index}`}
-                    variant={warning.level === "error" ? "danger" : "warning"}
-                  >
-                    <span>{warning.message}</span>
-                    {warning.code === "CLASS_NOT_FULL" ? (
-                      <Link
-                        href={`/kurikulum?academicYearId=${selectedSemester.academicYearId}`}
-                        className="mt-1 inline-flex text-sm font-semibold underline underline-offset-2"
+            <Card>
+              <CardHeader className="pb-3">
+                <CardTitle className="text-base">Checklist Readiness</CardTitle>
+                <CardDescription>
+                  Semua tanda ✕ harus diperbaiki agar tombol Buat Pratinjau
+                  aktif. Setiap temuan memiliki tautan langsung ke halaman
+                  perbaikan.
+                </CardDescription>
+              </CardHeader>
+              <CardContent className="space-y-2">
+                {readiness.warnings.length === 0 ? (
+                  <div className="flex items-start gap-3 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">
+                    <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" />
+                    <span>
+                      Konfigurasi siap. Semua hari aktif memiliki jam dan
+                      pembagian JP sudah lengkap.
+                    </span>
+                  </div>
+                ) : (
+                  readiness.warnings.map((warning, index) => {
+                    const isError = warning.level === "error";
+                    return (
+                      <div
+                        key={`${warning.level}-${index}`}
+                        className={cn(
+                          "flex items-start gap-3 rounded-xl border px-4 py-3 text-sm",
+                          isError
+                            ? "border-rose-200 bg-rose-50 text-rose-800"
+                            : "border-amber-200 bg-amber-50 text-amber-800",
+                        )}
                       >
-                        Atur JP di Kurikulum Kelas
-                      </Link>
-                    ) : warning.code === "NO_SESSION_PATTERN" ? (
-                      <Link
-                        href={`/kurikulum?academicYearId=${selectedSemester.academicYearId}#pola-sesi`}
-                        className="mt-1 inline-flex text-sm font-semibold underline underline-offset-2"
-                      >
-                        Atur Pola Sesi Global
-                      </Link>
-                    ) : warning.code ? (
-                      <Link
-                        href={`/jadwal/jam?semesterId=${selectedSemester.id}`}
-                        className="mt-1 inline-flex text-sm font-semibold underline underline-offset-2"
-                      >
-                        Atur / salin jam pelajaran
-                      </Link>
-                    ) : null}
-                  </Alert>
-                ))}
-              </div>
-            ) : (
-              <Alert variant="success">
-                Konfigurasi siap. Semua hari aktif memiliki jam dan pembagian JP
-                sudah lengkap.
-              </Alert>
-            )}
+                        {isError ? (
+                          <XCircle className="mt-0.5 h-4 w-4 shrink-0" />
+                        ) : (
+                          <TriangleAlert className="mt-0.5 h-4 w-4 shrink-0" />
+                        )}
+                        <div className="min-w-0 flex-1">
+                          <p>{warning.message}</p>
+                          <Link
+                            href={readinessHref(warning)}
+                            className="mt-1 inline-flex text-sm font-semibold underline underline-offset-2"
+                          >
+                            {readinessLinkLabel(warning)}
+                          </Link>
+                        </div>
+                      </div>
+                    );
+                  })
+                )}
+              </CardContent>
+            </Card>
           </section>
 
           <Card>
@@ -329,6 +375,16 @@ export default async function GenerateSchedulePage({
               </CardDescription>
             </CardHeader>
             <CardContent>
+              {!readiness.ready ? (
+                <Alert
+                  variant="danger"
+                  title="Generator belum siap"
+                  className="mb-3"
+                >
+                  {firstError?.message ??
+                    "Perbaiki item bertanda ✕ pada checklist readiness sebelum membuat pratinjau."}
+                </Alert>
+              ) : null}
               <form
                 action={generateScheduleAction}
                 className="grid items-center gap-3 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)_auto]"
@@ -418,59 +474,71 @@ export default async function GenerateSchedulePage({
                     {new Date(selectedRun.createdAt).toLocaleString("id-ID")}
                   </CardDescription>
                 </div>
-                {selectedRun.status === "DRAFT" ? (
-                  <div className="flex flex-wrap items-center gap-2">
-                    {selectedRun.payload &&
-                    selectedRun.payload.stats.unscheduledPeriods === 0 ? (
-                      <form action={commitScheduleRunAction}>
-                        <input
-                          type="hidden"
-                          name="runId"
-                          value={selectedRun.id}
-                        />
-                        <input
-                          type="hidden"
-                          name="semesterId"
-                          value={selectedRun.semesterId}
-                        />
-                        <input type="hidden" name="returnTo" value={returnTo} />
-                        <ConfirmSubmit
-                          variant="primary"
-                          confirmVariant="primary"
-                          confirmLabel="Ya, terapkan"
-                          pendingText="Menerapkan..."
-                          title="Terapkan draft ke jadwal?"
-                          message="Draft sudah penuh. Commit akan menolak bila ada slot yang berubah menjadi kosong."
-                        >
-                          <CheckCircle2 className="h-4 w-4" />
-                          Commit ke Jadwal
-                        </ConfirmSubmit>
-                      </form>
-                    ) : (
-                      <Alert variant="warning" className="max-w-md">
-                        Draft ini masih memiliki slot kosong. Commit dinonaktifkan;
-                        perbaiki konfigurasi lalu buat pratinjau ulang.
-                      </Alert>
-                    )}
-                    <form action={cancelScheduleRunAction}>
-                      <input type="hidden" name="runId" value={selectedRun.id} />
-                      <input type="hidden" name="returnTo" value={returnTo} />
-                      <ConfirmSubmit
-                        variant="secondary"
-                        confirmVariant="danger"
-                        confirmLabel="Ya, batalkan"
-                        pendingText="Membatalkan..."
-                        title="Batalkan draft?"
-                        message="Draft akan ditandai dibatalkan dan tidak dapat di-commit."
-                      >
-                        <XCircle className="h-4 w-4" />
-                        Batalkan
-                      </ConfirmSubmit>
-                    </form>
-                  </div>
-                ) : null}
               </CardHeader>
               <CardContent className="space-y-4">
+                {selectedRun.status === "DRAFT" ? (
+                  <div className="flex flex-col gap-3 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900 lg:flex-row lg:items-center lg:justify-between">
+                    <p>
+                      <span className="font-semibold">Mode Pratinjau (DRAFT)</span>{" "}
+                      — Jadwal aktif belum berubah.
+                    </p>
+                    <div className="flex flex-wrap items-center gap-2">
+                      {selectedRun.payload &&
+                      selectedRun.payload.stats.unscheduledPeriods === 0 ? (
+                        <form action={commitScheduleRunAction}>
+                          <input
+                            type="hidden"
+                            name="runId"
+                            value={selectedRun.id}
+                          />
+                          <input
+                            type="hidden"
+                            name="semesterId"
+                            value={selectedRun.semesterId}
+                          />
+                          <input type="hidden" name="returnTo" value={returnTo} />
+                          <ConfirmSubmit
+                            variant="primary"
+                            confirmVariant="primary"
+                            confirmLabel="Ya, terapkan"
+                            pendingText="Menerapkan..."
+                            title="Terapkan draft ke jadwal?"
+                            message="Draft sudah penuh. Commit akan menolak bila ada slot yang berubah menjadi kosong."
+                          >
+                            <CheckCircle2 className="h-4 w-4" />
+                            Commit ke Jadwal Aktif
+                          </ConfirmSubmit>
+                        </form>
+                      ) : (
+                        <div className="space-y-1">
+                          <Button type="button" variant="primary" disabled>
+                            <CheckCircle2 className="h-4 w-4" />
+                            Commit ke Jadwal Aktif
+                          </Button>
+                          <p className="text-xs font-medium text-amber-800">
+                            Draft masih memiliki slot kosong; commit
+                            dinonaktifkan.
+                          </p>
+                        </div>
+                      )}
+                      <form action={cancelScheduleRunAction}>
+                        <input type="hidden" name="runId" value={selectedRun.id} />
+                        <input type="hidden" name="returnTo" value={returnTo} />
+                        <ConfirmSubmit
+                          variant="secondary"
+                          confirmVariant="danger"
+                          confirmLabel="Ya, batalkan"
+                          pendingText="Membatalkan..."
+                          title="Batalkan draft?"
+                          message="Draft akan ditandai dibatalkan dan tidak dapat di-commit."
+                        >
+                          <XCircle className="h-4 w-4" />
+                          Batalkan Draft
+                        </ConfirmSubmit>
+                      </form>
+                    </div>
+                  </div>
+                ) : null}
                 {selectedRun.payload ? (
                   <>
                     <div className="grid gap-3 sm:grid-cols-4">

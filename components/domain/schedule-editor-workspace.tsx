@@ -6,6 +6,8 @@ import {
   ArrowLeftRight,
   CalendarDays,
   CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
   GripVertical,
   Merge,
   Move,
@@ -150,6 +152,23 @@ function formatPattern(sizes: number[]) {
   return sizes.join("+");
 }
 
+const BLOCK_COLORS = [
+  "border-slate-200 border-l-indigo-300 bg-indigo-50/70 text-slate-800",
+  "border-slate-200 border-l-emerald-300 bg-emerald-50/70 text-slate-800",
+  "border-slate-200 border-l-amber-300 bg-amber-50/70 text-slate-800",
+  "border-slate-200 border-l-sky-300 bg-sky-50/70 text-slate-800",
+  "border-slate-200 border-l-rose-300 bg-rose-50/70 text-slate-800",
+  "border-slate-200 border-l-violet-300 bg-violet-50/70 text-slate-800",
+];
+
+function colorForSubject(value: string) {
+  let hash = 0;
+  for (let index = 0; index < value.length; index += 1) {
+    hash = (hash * 31 + value.charCodeAt(index)) % BLOCK_COLORS.length;
+  }
+  return BLOCK_COLORS[hash];
+}
+
 function newTempId() {
   if (typeof crypto !== "undefined" && "randomUUID" in crypto) {
     return `new-${crypto.randomUUID()}`;
@@ -218,6 +237,10 @@ export function ScheduleEditorWorkspace({
   const [mode, setMode] = useState<"idle" | "move" | "swap">("idle");
   const [actionError, setActionError] = useState<string | null>(null);
   const [saveError, setSaveError] = useState<string | null>(null);
+  const [inspectorTab, setInspectorTab] = useState<"detail" | "issues">(
+    "detail",
+  );
+  const [inspectorCollapsed, setInspectorCollapsed] = useState(false);
 
   const [viewMode, setViewMode] = useState<"class" | "teacher">("class");
   const [selectedClassId, setSelectedClassId] = useState<string>(
@@ -1076,8 +1099,55 @@ export function ScheduleEditorWorkspace({
   const activeTeacher =
     teachers.find((row) => row.id === selectedTeacherId) ?? teachers[0] ?? null;
 
+  const issuesPanel = (
+    <div className="space-y-3">
+      <p className="text-xs text-slate-500">
+        Cek otomatis bentrok, slot kosong, beban guru, JP target, dan
+        kesesuaian pola sesi. Klik temuan untuk fokus ke kelas/guru.
+      </p>
+      {sortedIssues.length === 0 ? (
+        <Alert variant="success">
+          <span className="flex items-center gap-1.5">
+            <CheckCircle2 className="h-4 w-4" />
+            Tidak ada temuan. Jadwal sesuai target dan tidak ada bentrok.
+          </span>
+        </Alert>
+      ) : (
+        <ul className="space-y-1.5">
+          {sortedIssues.slice(0, 20).map((issue) => (
+            <li key={issue.id}>
+              <button
+                type="button"
+                onClick={() => {
+                  if (issue.focus?.type === "class") focusClass(issue.focus.id);
+                  else if (issue.focus?.type === "teacher") {
+                    focusTeacher(issue.focus.id);
+                  }
+                }}
+                className={cn(
+                  "flex w-full items-start gap-2 rounded-lg border px-3 py-2 text-left text-xs transition hover:brightness-95",
+                  issue.level === "danger"
+                    ? "border-rose-200 bg-rose-50 text-rose-800"
+                    : "border-amber-200 bg-amber-50 text-amber-800",
+                )}
+              >
+                <TriangleAlert className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                <span>{issue.message}</span>
+              </button>
+            </li>
+          ))}
+          {sortedIssues.length > 20 ? (
+            <li className="text-xs text-slate-500">
+              +{sortedIssues.length - 20} temuan lainnya.
+            </li>
+          ) : null}
+        </ul>
+      )}
+    </div>
+  );
+
   return (
-    <section className="space-y-4">
+    <section className={cn("space-y-4", dirtyCount > 0 && "pb-24")}>
       <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-[0_1px_3px_rgba(16,24,40,0.05)]">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
@@ -1090,8 +1160,8 @@ export function ScheduleEditorWorkspace({
             </h2>
             <p className="mt-0.5 text-xs text-slate-500">
               Klik blok untuk edit atau hapus, gunakan Pindah/Tukar, atau klik
-              slot kosong untuk menambah jadwal. Perubahan disimpan sekaligus
-              setelah klik Simpan.
+              slot kosong untuk menambah jadwal. Perubahan ditahan sebagai
+              staged changes hingga Anda menekan Simpan Batch.
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -1131,26 +1201,6 @@ export function ScheduleEditorWorkspace({
                 Per Guru
               </button>
             </div>
-            <Button
-              type="button"
-              variant="secondary"
-              size="sm"
-              onClick={undo}
-              disabled={history.length === 0}
-            >
-              <Undo2 className="h-3.5 w-3.5" />
-              Undo
-            </Button>
-            <Button
-              type="button"
-              variant="secondary"
-              size="sm"
-              onClick={redo}
-              disabled={future.length === 0}
-            >
-              <Redo2 className="h-3.5 w-3.5" />
-              Redo
-            </Button>
             {dirtyCount > 0 ? (
               <Badge variant="warning">{dirtyCount} perubahan belum disimpan</Badge>
             ) : (
@@ -1159,24 +1209,6 @@ export function ScheduleEditorWorkspace({
                 Tersimpan
               </Badge>
             )}
-            <Button
-              type="button"
-              variant="secondary"
-              size="sm"
-              onClick={discardChanges}
-              disabled={dirtyCount === 0 && history.length === 0}
-            >
-              Batalkan
-            </Button>
-            <Button
-              type="button"
-              size="sm"
-              onClick={handleSave}
-              disabled={dirtyCount === 0 || isPending}
-            >
-              <Save className="h-3.5 w-3.5" />
-              {isPending ? "Menyimpan..." : "Simpan Perubahan"}
-            </Button>
           </div>
         </div>
       </div>
@@ -1220,7 +1252,14 @@ export function ScheduleEditorWorkspace({
         />
       </div>
 
-      <div className="grid gap-4 xl:grid-cols-[220px_minmax(0,1fr)_320px]">
+      <div
+        className={cn(
+          "grid gap-4",
+          inspectorCollapsed
+            ? "xl:grid-cols-[220px_minmax(0,1fr)_56px]"
+            : "xl:grid-cols-[220px_minmax(0,1fr)_340px]",
+        )}
+      >
         <aside className="max-h-[720px] space-y-2 overflow-y-auto rounded-2xl border border-slate-200 bg-white p-3 shadow-[0_1px_3px_rgba(16,24,40,0.05)]">
           <div className="flex items-center justify-between">
             <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">
@@ -1457,7 +1496,13 @@ export function ScheduleEditorWorkspace({
                                   ? "border-indigo-400 border-l-indigo-600 bg-indigo-50 ring-2 ring-indigo-300"
                                   : canSwap
                                     ? "border-amber-400 border-l-amber-500 bg-amber-50"
-                                    : "border-slate-200 border-l-indigo-400 bg-slate-50 hover:bg-indigo-50/60",
+                                    : cn(
+                                        colorForSubject(
+                                          subjectById.get(block.subjectId)?.name ??
+                                            "Mapel",
+                                        ),
+                                        "hover:brightness-95",
+                                      ),
                               )}
                             >
                               <div className="flex items-start justify-between gap-1">
@@ -1543,7 +1588,70 @@ export function ScheduleEditorWorkspace({
           )}
         </div>
 
-        <aside className="max-h-[720px] space-y-3 overflow-y-auto rounded-2xl border border-slate-200 bg-white p-3 shadow-[0_1px_3px_rgba(16,24,40,0.05)]">
+        <aside
+          className={cn(
+            "max-h-[720px] overflow-y-auto rounded-2xl border border-slate-200 bg-white shadow-[0_1px_3px_rgba(16,24,40,0.05)]",
+            inspectorCollapsed ? "p-1.5" : "p-3",
+          )}
+        >
+          {inspectorCollapsed ? (
+            <button
+              type="button"
+              aria-label="Buka inspector"
+              title="Buka inspector"
+              onClick={() => setInspectorCollapsed(false)}
+              className="flex h-11 w-full items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-500 transition hover:bg-slate-50 hover:text-slate-800"
+            >
+              <ChevronLeft className="h-4 w-4" />
+            </button>
+          ) : (
+            <div className="space-y-3">
+              <div className="flex items-center gap-2">
+                <div className="grid flex-1 grid-cols-2 rounded-lg border border-slate-200 bg-slate-50 p-0.5">
+                  <button
+                    type="button"
+                    onClick={() => setInspectorTab("detail")}
+                    className={cn(
+                      "rounded-md px-2 py-1.5 text-xs font-semibold transition",
+                      inspectorTab === "detail"
+                        ? "bg-white text-indigo-700 shadow-sm"
+                        : "text-slate-500 hover:text-slate-800",
+                    )}
+                  >
+                    Detail Blok
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setInspectorTab("issues")}
+                    className={cn(
+                      "flex items-center justify-center gap-1 rounded-md px-2 py-1.5 text-xs font-semibold transition",
+                      inspectorTab === "issues"
+                        ? "bg-white text-indigo-700 shadow-sm"
+                        : "text-slate-500 hover:text-slate-800",
+                    )}
+                  >
+                    Perlu Perhatian
+                    {issues.length > 0 ? (
+                      <span className="rounded-full bg-amber-100 px-1.5 text-[10px] tabular-nums text-amber-800">
+                        {issues.length}
+                      </span>
+                    ) : null}
+                  </button>
+                </div>
+                <button
+                  type="button"
+                  aria-label="Ringkas inspector"
+                  title="Ringkas inspector"
+                  onClick={() => setInspectorCollapsed(true)}
+                  className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-slate-200 text-slate-500 transition hover:bg-slate-50 hover:text-slate-800"
+                >
+                  <ChevronRight className="h-4 w-4" />
+                </button>
+              </div>
+              {inspectorTab === "issues" ? (
+                issuesPanel
+              ) : (
+                <div className="space-y-3">
           {panelMode === "create" ? (
             <div className="space-y-3">
               <div className="flex items-center justify-between">
@@ -1967,64 +2075,61 @@ export function ScheduleEditorWorkspace({
               </p>
             </div>
           )}
+                </div>
+              )}
+            </div>
+          )}
         </aside>
       </div>
 
-      <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-[0_1px_3px_rgba(16,24,40,0.05)]">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <p className="flex items-center gap-2 text-sm font-semibold text-slate-800">
-              <TriangleAlert className="h-4 w-4 text-amber-500" />
-              Perlu Perhatian
-              <Badge variant={issues.length > 0 ? "warning" : "success"}>
-                {issues.length} temuan
-              </Badge>
-            </p>
-            <p className="text-xs text-slate-500">
-              Cek otomatis bentrok, slot kosong, beban guru, JP target, dan
-              kesesuaian pola sesi. Klik temuan untuk fokus ke kelas/guru.
-            </p>
+      {dirtyCount > 0 ? (
+        <div className="fixed inset-x-0 bottom-0 z-40 border-t border-slate-200 bg-white/95 px-4 py-3 shadow-[0_-4px_16px_rgba(16,24,40,0.08)] backdrop-blur">
+          <div className="mx-auto flex max-w-4xl flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2 text-sm font-medium text-amber-800">
+              <Badge variant="pending">{dirtyCount} perubahan belum disimpan</Badge>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                onClick={undo}
+                disabled={history.length === 0}
+              >
+                <Undo2 className="h-3.5 w-3.5" />
+                Undo
+              </Button>
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                onClick={redo}
+                disabled={future.length === 0}
+              >
+                <Redo2 className="h-3.5 w-3.5" />
+                Redo
+              </Button>
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                onClick={discardChanges}
+              >
+                Batal
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                onClick={handleSave}
+                disabled={isPending}
+              >
+                <Save className="h-3.5 w-3.5" />
+                {isPending ? "Menyimpan..." : "Simpan Batch"}
+              </Button>
+            </div>
           </div>
         </div>
-        {sortedIssues.length === 0 ? (
-          <Alert variant="success" className="mt-3">
-            <span className="flex items-center gap-1.5">
-              <CheckCircle2 className="h-4 w-4" />
-              Tidak ada temuan. Jadwal sesuai target dan tidak ada bentrok.
-            </span>
-          </Alert>
-        ) : (
-          <ul className="mt-3 grid gap-1.5 md:grid-cols-2">
-            {sortedIssues.slice(0, 10).map((issue) => (
-              <li key={issue.id}>
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (issue.focus?.type === "class") focusClass(issue.focus.id);
-                    else if (issue.focus?.type === "teacher") {
-                      focusTeacher(issue.focus.id);
-                    }
-                  }}
-                  className={cn(
-                    "flex w-full items-start gap-2 rounded-lg border px-3 py-2 text-left text-xs transition hover:brightness-95",
-                    issue.level === "danger"
-                      ? "border-red-200 bg-red-50 text-red-800"
-                      : "border-amber-200 bg-amber-50 text-amber-800",
-                  )}
-                >
-                  <TriangleAlert className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-                  <span>{issue.message}</span>
-                </button>
-              </li>
-            ))}
-            {sortedIssues.length > 10 ? (
-              <li className="text-xs text-slate-500">
-                +{sortedIssues.length - 10} temuan lainnya.
-              </li>
-            ) : null}
-          </ul>
-        )}
-      </div>
+      ) : null}
     </section>
   );
 }

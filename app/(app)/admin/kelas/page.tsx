@@ -11,6 +11,7 @@ import { PageHeader } from "@/components/ui/page-header";
 import { Pagination } from "@/components/ui/pagination";
 import { SearchField } from "@/components/ui/search-field";
 import { SortableHead } from "@/components/ui/sortable-head";
+import { TableEmptyRow } from "@/components/ui/table-empty-row";
 import {
   Table,
   TableBody,
@@ -420,11 +421,11 @@ export default async function ClassPage({
               </TableRow>
             ))}
             {result.rows.length === 0 ? (
-              <TableRow>
-                <TableCell colSpan={6} className="text-center text-slate-500">
-                  Tidak ada kelas pada filter ini.
-                </TableCell>
-              </TableRow>
+              <TableEmptyRow
+                colSpan={6}
+                title="Tidak ada kelas pada filter ini."
+                resetHref={BASE_PATH}
+              />
             ) : null}
           </TableBody>
         </Table>

@@ -12,6 +12,7 @@ import {
   Users,
 } from "lucide-react";
 
+import { MonitoringUnfilledList } from "@/components/domain/monitoring-unfilled-list";
 import { ScheduleCard } from "@/components/domain/schedule-card";
 import { Alert } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
@@ -20,7 +21,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { EmptyState } from "@/components/ui/empty-state";
 import { PageHeader } from "@/components/ui/page-header";
 import { StatCard } from "@/components/ui/stat-card";
-import { formatDateId, todayInJakarta } from "@/lib/date";
+import { dayOfWeekFromDate, formatDateId, todayInJakarta } from "@/lib/date";
 import { getCurrentUser } from "@/lib/dal";
 import {
   getActiveAcademicYear,
@@ -37,6 +38,7 @@ import {
   getTodaySchedulesForTeacher,
   listDaySchedulesForMonitoring,
 } from "@/data-access/schedules";
+import { listTimeSlots } from "@/data-access/time-slots";
 import { hasPermission, hasRole } from "@/lib/permissions";
 import { classLabel } from "@/lib/utils";
 
@@ -46,8 +48,24 @@ export const dynamic = "force-dynamic";
 export default async function DashboardPage() {
   const user = await getCurrentUser();
   const today = todayInJakarta();
+  const todayDay = dayOfWeekFromDate(today);
   const activeYear = await getActiveAcademicYear();
   const activeSemester = await getActiveSemester();
+  const todayTimeSlots = activeSemester
+    ? (await listTimeSlots(activeSemester.id)).filter(
+        (slot) => slot.dayOfWeek === todayDay,
+      )
+    : [];
+  const timeRangeFor = (periodStart: number, periodEnd: number) => {
+    const start = todayTimeSlots.find(
+      (slot) => slot.kind === "LESSON" && slot.periodNumber === periodStart,
+    );
+    const end = todayTimeSlots.find(
+      (slot) => slot.kind === "LESSON" && slot.periodNumber === periodEnd,
+    );
+    if (!start || !end) return null;
+    return `${start.startTime.slice(0, 5)}–${end.endTime.slice(0, 5)}`;
+  };
 
   const isTeacher = hasRole(user.roles, "GURU");
   const isMonitor = hasPermission(user.roles, "read:jurnal_all");
@@ -153,19 +171,79 @@ export default async function DashboardPage() {
         </Alert>
       ) : null}
 
-      {isMonitor && !holiday ? (
+      {isTeacher ? (
         <section className="space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className="text-lg font-semibold tracking-tight text-slate-900">
-              Monitoring Jurnal Hari Ini
-            </h2>
+            <div>
+              <p className="text-xs font-semibold uppercase tracking-wider text-slate-400">
+                Zona 1
+              </p>
+              <h2 className="text-lg font-semibold tracking-tight text-slate-900">
+                Jadwal Mengajar Saya Hari Ini
+              </h2>
+            </div>
+            {teacherData?.semester ? (
+              <Badge variant="primary">
+                {teacherData.semester.name} {teacherData.semester.academicYearName}
+              </Badge>
+            ) : null}
+          </div>
+
+          {!activeSemester ? null : teacherData &&
+            teacherData.schedules.length > 0 ? (
+            <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+              {teacherData.schedules.map((schedule) => (
+                <ScheduleCard
+                  key={schedule.id}
+                  scheduleId={schedule.id}
+                  date={today}
+                  subjectName={schedule.subjectName}
+                  className={classLabel({
+                    gradeLevel: schedule.gradeLevel,
+                    section: schedule.section,
+                    departmentCode: schedule.departmentCode,
+                  })}
+                  periodStart={schedule.periodStart}
+                  periodEnd={schedule.periodEnd}
+                  timeRange={timeRangeFor(
+                    schedule.periodStart,
+                    schedule.periodEnd,
+                  )}
+                  room={schedule.room}
+                  journalId={schedule.journalId}
+                />
+              ))}
+            </div>
+          ) : (
+            <EmptyState
+              title="Belum ada jadwal hari ini"
+              description="Selamat beristirahat. Jadwal mengajar akan tampil di sini."
+              icon={<CalendarCheck2 className="h-8 w-8" />}
+            />
+          )}
+        </section>
+      ) : null}
+
+      {isMonitor ? (
+        <section className="space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              {isTeacher ? (
+                <p className="text-xs font-semibold uppercase tracking-wider text-slate-400">
+                  Zona 2
+                </p>
+              ) : null}
+              <h2 className="text-lg font-semibold tracking-tight text-slate-900">
+                Monitoring Coverage Sekolah Hari Ini
+              </h2>
+            </div>
             <div className="flex flex-wrap items-center gap-2">
               <Badge variant="primary">
                 {activeSemester
                   ? `${activeSemester.name} ${activeSemester.academicYearName}`
                   : "Semester belum aktif"}
               </Badge>
-              {canMarkHoliday && activeSemester ? (
+              {canMarkHoliday && activeSemester && !holiday ? (
                 <form action={markDateHoliday}>
                   <input
                     type="hidden"
@@ -208,109 +286,58 @@ export default async function DashboardPage() {
             />
             <StatCard
               label="Belum Diisi"
-              value={unfilled.length}
+              value={holiday ? "—" : unfilled.length}
               tone="danger"
               icon={<CircleAlert className="h-5 w-5" />}
             />
             <StatCard
               label="Coverage"
-              value={`${coverage}%`}
-              tone="primary"
+              value={holiday ? "N/A" : `${coverage}%`}
+              tone={holiday ? "neutral" : "primary"}
               icon={<ClipboardList className="h-5 w-5" />}
             />
           </div>
 
-          <Card>
-            <CardHeader className="flex-row items-center justify-between space-y-0">
-              <div>
-                <CardTitle className="text-base">Slot belum diisi</CardTitle>
-                <CardDescription>
-                  Tindak lanjuti guru yang belum mengisi jurnal.
-                </CardDescription>
-              </div>
-              <Link
-                href="/jurnal"
-                className={buttonVariants({ variant: "ghost", size: "sm" })}
-              >
-                Lihat semua
-              </Link>
-            </CardHeader>
-            <CardContent>
-              {unfilled.length === 0 ? (
-                <Alert variant="success">
-                  Semua slot hari ini sudah diisi. Kerja bagus.
-                </Alert>
-              ) : (
-                <ul className="divide-y divide-slate-100">
-                  {unfilled.slice(0, 8).map((row) => (
-                    <li
-                      key={row.id}
-                      className="flex flex-wrap items-center justify-between gap-2 py-2.5 text-sm"
-                    >
-                      <div>
-                        <p className="font-medium text-slate-800">
-                          {row.teacherName} — {row.subjectName}
-                        </p>
-                        <p className="text-xs text-slate-500">
-                          {classLabel({
-                            gradeLevel: row.gradeLevel,
-                            section: row.section,
-                            departmentCode: row.departmentCode,
-                          })}{" "}
-                          · Jam {row.periodStart}–{row.periodEnd}
-                        </p>
-                      </div>
-                      <Badge variant="danger">Belum diisi</Badge>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </CardContent>
-          </Card>
-        </section>
-      ) : null}
-
-      {isTeacher ? (
-        <section className="space-y-3">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className="text-lg font-semibold tracking-tight text-slate-900">
-              Jadwal Mengajar Hari Ini
-            </h2>
-            {teacherData?.semester ? (
-              <Badge variant="primary">
-                {teacherData.semester.name} {teacherData.semester.academicYearName}
-              </Badge>
-            ) : null}
-          </div>
-
-          {!activeSemester ? null : teacherData &&
-            teacherData.schedules.length > 0 ? (
-            <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
-              {teacherData.schedules.map((schedule) => (
-                <ScheduleCard
-                  key={schedule.id}
-                  scheduleId={schedule.id}
-                  date={today}
-                  subjectName={schedule.subjectName}
-                  className={classLabel({
-                    gradeLevel: schedule.gradeLevel,
-                    section: schedule.section,
-                    departmentCode: schedule.departmentCode,
-                  })}
-                  periodStart={schedule.periodStart}
-                  periodEnd={schedule.periodEnd}
-                  room={schedule.room}
-                  journalId={schedule.journalId}
-                />
-              ))}
-            </div>
-          ) : (
-            <EmptyState
-              title="Belum ada jadwal hari ini"
-              description="Selamat beristirahat. Jadwal mengajar akan tampil di sini."
-              icon={<CalendarCheck2 className="h-8 w-8" />}
-            />
-          )}
+          {!holiday ? (
+            <Card>
+              <CardHeader className="flex-row items-center justify-between space-y-0">
+                <div>
+                  <CardTitle className="text-base">Slot belum diisi</CardTitle>
+                  <CardDescription>
+                    Tindak lanjuti guru yang belum mengisi jurnal.
+                  </CardDescription>
+                </div>
+                <Link
+                  href="/jurnal"
+                  className={buttonVariants({ variant: "ghost", size: "sm" })}
+                >
+                  Lihat semua
+                </Link>
+              </CardHeader>
+              <CardContent>
+                {unfilled.length === 0 ? (
+                  <Alert variant="success">
+                    Semua slot hari ini sudah diisi. Kerja bagus.
+                  </Alert>
+                ) : (
+                  <MonitoringUnfilledList
+                    rows={unfilled.map((row) => ({
+                      id: row.id,
+                      teacherName: row.teacherName,
+                      subjectName: row.subjectName,
+                      className: classLabel({
+                        gradeLevel: row.gradeLevel,
+                        section: row.section,
+                        departmentCode: row.departmentCode,
+                      }),
+                      periodStart: row.periodStart,
+                      periodEnd: row.periodEnd,
+                    }))}
+                  />
+                )}
+              </CardContent>
+            </Card>
+          ) : null}
         </section>
       ) : null}
 

@@ -92,6 +92,7 @@ export type SchemeInfo = {
   scheme: SchemeConfig;
   schemeId: string | null;
   isDefault: boolean;
+  kktp: number | null;
 };
 
 export type ScopeStudent = {
@@ -213,6 +214,7 @@ export type AssessmentDetail = {
   }[];
   canManage: boolean;
   editable: boolean;
+  kktp: number | null;
 };
 
 export type GradingSubjectRow = {
@@ -384,7 +386,12 @@ async function getSchemeInfo(scope: GradingScope): Promise<SchemeInfo> {
     .limit(1);
 
   if (!row) {
-    return { scheme: DEFAULT_SCHEME, schemeId: null, isDefault: true };
+    return {
+      scheme: DEFAULT_SCHEME,
+      schemeId: null,
+      isDefault: true,
+      kktp: null,
+    };
   }
 
   return {
@@ -397,6 +404,7 @@ async function getSchemeInfo(scope: GradingScope): Promise<SchemeInfo> {
     },
     schemeId: row.id,
     isDefault: false,
+    kktp: toNumber(row.kktp),
   };
 }
 
@@ -813,6 +821,7 @@ export async function getAssessmentDetail(
   };
   const context = await getScopeContextOrThrow(scope);
   await assertScopeReadable(scope, user);
+  const schemeInfo = await getSchemeInfo(scope);
 
   const [students, entries, finalRows] = await Promise.all([
     getStudentsForScope(context),
@@ -855,6 +864,7 @@ export async function getAssessmentDetail(
     })),
     canManage: manageable && assessment.status !== "LOCKED" && !hasFinalGrades,
     editable: manageable && assessment.status !== "LOCKED" && !hasFinalGrades,
+    kktp: schemeInfo.kktp,
   };
 }
 
